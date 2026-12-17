@@ -1,0 +1,17 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'app.gxnstacord.mod'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'app.gxnstacord.mod'
+        minSdk 24
+        targetSdk 34
+        versionCode 540
+        versionName '5.4.0'
+    }
+    buildTypes {
+        release { minifyEnabled false }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { implementation 'androidx.webkit:webkit:1.11.0' }
