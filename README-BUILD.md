@@ -1,4 +1,4 @@
-# GxnstaCord Android (5.2.0)
+# GxnstaCord Android (5.4.0)
 
 WebView app: Discord web + the GxnstaCord scripts (LOUD BYPASS, anti-cut, region-change-safe voice).
 
@@ -14,3 +14,8 @@ WebView app: Discord web + the GxnstaCord scripts (LOUD BYPASS, anti-cut, region
 - The browser ID now copies your phone's real WebView version (an old fixed version is what triggers "unsupported browser"). Update "Android System WebView" / Chrome in the Play Store if it still complains.
 
 Not compiled here (no Android SDK in my sandbox). Equicord client mods are extension-only. Third-party Discord clients/mods are against Discord's Terms of Service.
+
+## Modes (5.4.0) — pick with the ⋯ button > Mode
+- Lite (default): fast. Only the mic/voice fixes (no browser noise-suppress/echo/AGC fighting, audio kept alive, region-change guard). No panel.
+- Full: everything (panel, loud engine, LOUD BYPASS button). Heavier on phones.
+- Safe: plain Discord, no scripts.

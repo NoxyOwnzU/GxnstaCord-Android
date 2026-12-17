@@ -35,6 +35,31 @@
     };
   }
 
+  /* ---------- DCPlatform: "desktop site / PC sign" (v5.4.0) ----------
+   * Discord's web client builds its client properties (os / browser) from navigator.userAgent. On a phone that says Android/mobile.
+   * ON = we present a Windows desktop Chrome (userAgent, platform, userAgentData.mobile=false) so Discord reports a desktop client.
+   * Stored in localStorage 'dc-desktop'. The Android app turns it ON by default (window.__DC_DESKTOP_DEFAULT). Needs a page reload to take effect. */
+  if (!window.DCPlatform) {
+    var dv = null; try { dv = localStorage.getItem('dc-desktop'); } catch (_) {}
+    var deskOn = dv == null ? !!window.__DC_DESKTOP_DEFAULT : dv === 'on';
+    window.DCPlatform = { on: deskOn, set: function (v) { try { localStorage.setItem('dc-desktop', v ? 'on' : 'off'); } catch (_) {} try { location.reload(); } catch (_) {} }, toggle: function () { this.set(!this.on); } };
+    if (deskOn) {
+      try {
+        var realUA = navigator.userAgent, cm = realUA.match(/Chrome\/([\d.]+)/), cver = cm ? cm[1] : '143.0.0.0';
+        var FUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/' + cver + ' Safari/537.36';
+        var defN = function (k, v) { try { Object.defineProperty(Navigator.prototype, k, { get: function () { return v; }, configurable: true }); } catch (_) {} };
+        defN('userAgent', FUA); defN('appVersion', FUA.replace('Mozilla/', '')); defN('platform', 'Win32'); defN('vendor', 'Google Inc.');
+        var uad = navigator.userAgentData;
+        if (uad) {
+          var fakeUad = { brands: uad.brands, mobile: false, platform: 'Windows',
+            getHighEntropyValues: function (h) { return uad.getHighEntropyValues(h).then(function (r) { return Object.assign({}, r, { platform: 'Windows', platformVersion: '10.0.0', architecture: 'x86', bitness: '64', model: '', mobile: false }); }); },
+            toJSON: function () { return { brands: uad.brands, mobile: false, platform: 'Windows' }; } };
+          defN('userAgentData', fakeUad);
+        }
+      } catch (_) {}
+    }
+  }
+
   /* ---------- DCRtc: WebRTC guard so a voice-region change never leaves you without a mic (v5.1.0) ----------
    * A region change makes Discord build a NEW RTCPeerConnection. If the audio sender of the new connection ends up
    * with no track / an ended track (the old mic track got stopped with the old connection), we hand it a live

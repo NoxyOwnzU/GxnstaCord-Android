@@ -64,7 +64,8 @@ public class MainActivity extends Activity {
     private TextView splashStatus;
     private Button splashRetry, splashSafe;
     private SharedPreferences prefs;
-    private boolean safeMode;
+    private int mode = 2;   // 0 = Safe (no scripts), 1 = Lite (bypass-core only, fast), 2 = Full (all engines + panel)
+    private String modeName() { return mode == 0 ? "Safe" : mode == 1 ? "Lite" : "Full"; }
     private boolean pageDone;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ArrayDeque<String> log = new ArrayDeque<>();
@@ -105,7 +106,7 @@ public class MainActivity extends Activity {
             splashStatus.setText(status);
             splashRetry.setVisibility(buttons ? View.VISIBLE : View.GONE);
             splashSafe.setVisibility(buttons ? View.VISIBLE : View.GONE);
-            splashSafe.setText(safeMode ? "Turn safe mode OFF" : "Try safe mode (no GxnstaCord scripts)");
+            splashSafe.setText("Change mode (now: " + modeName() + ")");
         });
     }
     private void hideSplash() { ui.post(() -> splash.setVisibility(View.GONE)); }
@@ -132,7 +133,7 @@ public class MainActivity extends Activity {
         splashStatus = new TextView(this); splashStatus.setTextColor(Color.parseColor("#9aa3b2")); splashStatus.setTextSize(14); splashStatus.setGravity(Gravity.CENTER);
         splashStatus.setPadding(0, dp(14), 0, dp(10)); splash.addView(splashStatus);
         splashRetry = btn("Reload", true); splashRetry.setOnClickListener(v -> reload());
-        splashSafe = btn("Try safe mode", false); splashSafe.setOnClickListener(v -> toggleSafe());
+        splashSafe = btn("Change mode", false); splashSafe.setOnClickListener(v -> chooseMode());
         splash.addView(splashRetry); splash.addView(splashSafe);
         root.addView(splash, new FrameLayout.LayoutParams(-1, -1));
 
@@ -146,13 +147,14 @@ public class MainActivity extends Activity {
 
     private void showMenu() {
         new AlertDialog.Builder(this).setTitle("GxnstaCord")
-            .setItems(new CharSequence[]{ "Reload", safeMode ? "Safe mode: ON (tap to turn off)" : "Safe mode: off (tap to turn on)", "Clear cache + reload", "Show log" }, (d, i) -> {
-                if (i == 0) reload(); else if (i == 1) toggleSafe();
-                else if (i == 2) { web.clearCache(true); reload(); } else showLog();
+            .setItems(new CharSequence[]{ "Reload", "Mode: " + modeName() + "  (tap to change)", "Desktop site (PC sign): " + (prefs.getBoolean("desk", true) ? "ON" : "OFF") + "  (tap to switch)", "Clear cache + reload", "Show log" }, (d, i) -> {
+                if (i == 0) reload(); else if (i == 1) chooseMode();
+                else if (i == 2) { prefs.edit().putBoolean("desk", !prefs.getBoolean("desk", true)).apply(); recreate(); }
+                else if (i == 3) { web.clearCache(true); reload(); } else showLog();
             }).show();
     }
     private void showLog() {
-        StringBuilder sb = new StringBuilder("UA: " + web.getSettings().getUserAgentString() + "\nSafe mode: " + safeMode + "\nWebView: ");
+        StringBuilder sb = new StringBuilder("UA: " + web.getSettings().getUserAgentString() + "\nMode: " + modeName() + "\nWebView: ");
         try { sb.append(WebViewCompat.getCurrentWebViewPackage(this) != null ? WebViewCompat.getCurrentWebViewPackage(this).versionName : "?"); } catch (Exception e) { sb.append("?"); }
         sb.append("\nDoc-start scripts: ").append(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)).append("\n\n");
         synchronized (log) { for (String s : log) sb.append(s).append('\n'); }
@@ -160,9 +162,14 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this); sv.addView(tv);
         new AlertDialog.Builder(this).setTitle("Log").setView(sv).setPositiveButton("Close", null).show();
     }
-    private void toggleSafe() {
-        prefs.edit().putBoolean("safe", !safeMode).putInt("fails", 0).apply();
-        recreate();
+    private void chooseMode() {
+        new AlertDialog.Builder(this).setTitle("Mode")
+            .setSingleChoiceItems(new CharSequence[]{
+                "Safe — plain Discord, no GxnstaCord scripts",
+                "Lite — fast. Mic fixes + anti-cut + region-change guard (no panel)",
+                "Full — everything: panel, loud engine, bypass button (heavier)" }, mode, (d, i) -> {
+                prefs.edit().putInt("mode", i).putInt("fails", 0).apply(); d.dismiss(); recreate();
+            }).show();
     }
     private void reload() { pageDone = false; showSplash("Loading Discord…", false); web.loadUrl(START_URL); armWatchdog(); }
 
@@ -174,36 +181,38 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         prefs = getSharedPreferences("gxnstacord", MODE_PRIVATE);
         int fails = prefs.getInt("fails", 0);
-        safeMode = prefs.getBoolean("safe", false);
+        mode = prefs.getInt("mode", 2);
         boolean autoSafe = false;
-        if (!safeMode && fails >= 2) { safeMode = true; autoSafe = true; }   // two starts in a row never finished loading -> start without injection
+        if (mode > 0 && fails >= 2) { mode = 0; autoSafe = true; }   // two starts in a row never finished loading -> start without injection
         prefs.edit().putInt("fails", fails + 1).apply();
 
         buildUi();
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setLoadWithOverviewMode(true); s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(false); s.setUseWideViewPort(true); s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setSupportMultipleWindows(false);
-        s.setUserAgentString(desktopUa());
+        s.setUserAgentString(prefs.getBoolean("desk", true) ? desktopUa() : null);
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
 
-        final String ab = "window.__DC_ASSET_BASE='" + ASSET_PREFIX + "';";
+        final String ab = "window.__DC_ASSET_BASE='" + ASSET_PREFIX + "';window.__DC_DESKTOP_DEFAULT=" + prefs.getBoolean("desk", true) + ";";
         final String core = ab + asset("bypass-core.js");
         final String[] engines = { "apo-engine.js", "content.js", "stereo-engine.js", "god.js" };
         final boolean docStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
-        final boolean inject = !safeMode;
+        final boolean inject = mode > 0;
         if (inject && docStart) {
             try {
                 Set<String> rules = Collections.singleton(ORIGIN);
                 WebViewCompat.addDocumentStartJavaScript(web, core, rules);
-                WebViewCompat.addDocumentStartJavaScript(web, ab + css(), rules);
-                for (String e : engines) WebViewCompat.addDocumentStartJavaScript(web, ab + afterDom(asset(e)), rules);
+                if (mode >= 2) {
+                    WebViewCompat.addDocumentStartJavaScript(web, ab + css(), rules);
+                    for (String e : engines) WebViewCompat.addDocumentStartJavaScript(web, ab + afterDom(asset(e)), rules);
+                }
             } catch (Throwable t) { addLog("addDocumentStartJavaScript failed: " + t); }
         }
         final boolean fallback = inject && !docStart;
-        addLog("start safe=" + safeMode + " docStart=" + docStart + " fallback=" + fallback);
+        addLog("start mode=" + modeName() + " docStart=" + docStart + " fallback=" + fallback);
 
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap f) {
@@ -216,8 +225,10 @@ public class MainActivity extends Activity {
                 pageDone = true; hideSplash();
                 prefs.edit().putInt("fails", 0).apply();
                 if (fallback && url.startsWith(ORIGIN)) {
-                    v.evaluateJavascript(ab + css(), null);
-                    for (String e : engines) v.evaluateJavascript(ab + afterDom(asset(e)), null);
+                    if (mode >= 2) {
+                        v.evaluateJavascript(ab + css(), null);
+                        for (String e : engines) v.evaluateJavascript(ab + afterDom(asset(e)), null);
+                    }
                 }
             }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
@@ -269,10 +280,10 @@ public class MainActivity extends Activity {
         });
 
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{ Manifest.permission.POST_NOTIFICATIONS }, 8);
-        showSplash(autoSafe ? "Safe mode (the last two starts did not finish loading).\nLoading Discord without GxnstaCord scripts…" : (safeMode ? "Safe mode: loading Discord without GxnstaCord scripts…" : "Loading Discord…"), false);
+        showSplash(autoSafe ? "Safe mode (the last two starts did not finish loading).\nLoading plain Discord…" : "Loading Discord (" + modeName() + " mode)…", false);
         web.loadUrl(START_URL);
         armWatchdog();
-        if (autoSafe) Toast.makeText(this, "Safe mode on — use ⋯ to switch it off", Toast.LENGTH_LONG).show();
+        if (autoSafe) Toast.makeText(this, "Safe mode on — use ⋯ > Mode to change it", Toast.LENGTH_LONG).show();
     }
 
     private void grant(PermissionRequest req) {

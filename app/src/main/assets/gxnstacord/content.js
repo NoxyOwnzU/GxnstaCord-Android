@@ -258,12 +258,13 @@ registerProcessor('kc-pitch-v11',KCPitchV10);
 
 async function loadWL(ctx,code,name){
   if(ctx['__kc_'+name])return true;
+  if(window.__kcWLBlocked)return false;   /* v5.3: once blocked (Discord CSP / slow WebView), never wait again: every getUserMedia (e.g. Voice & Video settings) used to stall 7 s */
   const blob=new Blob([code],{type:'application/javascript'});
   const url=URL.createObjectURL(blob);
   try{
-    await Promise.race([ctx.audioWorklet.addModule(url),new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),7000))]);
+    await Promise.race([ctx.audioWorklet.addModule(url),new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),2000))]);
     ctx['__kc_'+name]=true;return true;
-  }catch(e){console.warn('KCv11 worklet blocked:',name,e.message);return false;}
+  }catch(e){console.warn('KCv11 worklet blocked:',name,e.message);window.__kcWLBlocked=true;return false;}
   finally{URL.revokeObjectURL(url);}
 }
 
@@ -492,6 +493,65 @@ function dcApoLoadSaved(){
   }catch(_){}
 }
 function dcApoSave(){try{if(apoSpec)localStorage.setItem(DC_APO_KEY,JSON.stringify({name:apoName,spec:apoSpec,bypass:apoBypass,cap:apoCap}));else localStorage.removeItem(DC_APO_KEY);}catch(_){}}
+/* ============================================================
+   PLUGIN SLOT (v5.4): run Web Audio plugins in the voice chain — WAM2 (Web Audio Modules) or a plain ES module.
+   Native VST/VST3 .dll cannot run in a browser or Android WebView; the PC host (companion/) covers real VST2 DLLs.
+   A plugin URL must point to an ES module. Accepted shapes:
+     1) WAM2:  export default class WAM { static createInstance(groupId, audioContext) -> {audioNode} }
+     2) factory: export default async (audioContext) => AudioNode | {input, output} | {audioNode}
+   ============================================================ */
+const DCPlug={list:[],status:{},slots:[],key:'gxnstacord.plugins.v1'};
+try{DCPlug.list=JSON.parse(localStorage.getItem(DCPlug.key)||'[]').filter(p=>p&&p.url);}catch(_){}
+DCPlug.save=()=>{try{localStorage.setItem(DCPlug.key,JSON.stringify(DCPlug.list.filter(p=>!/^blob:/.test(p.url))));}catch(_){}};
+DCPlug.add=(url,name)=>{url=String(url||'').trim();if(!url)return false;if(DCPlug.list.some(p=>p.url===url))return false;DCPlug.list.push({url,name:name||url.split('/').pop().replace(/\.(m?js)$/i,'')||'Plugin',on:true});DCPlug.save();DCPlug.rebuild();return true;};
+DCPlug.remove=i=>{DCPlug.list.splice(i,1);DCPlug.save();DCPlug.rebuild();};
+DCPlug.toggle=i=>{if(DCPlug.list[i]){DCPlug.list[i].on=!DCPlug.list[i].on;DCPlug.save();DCPlug.rebuild();}};
+DCPlug.rebuild=()=>{DCPlug.slots=DCPlug.slots.filter(s=>s.ctx.state!=='closed');DCPlug.slots.forEach(dcPlugRebuild);};
+window.DCPlugins=DCPlug;
+async function dcPlugImport(url){
+  try{return await import(/* webpackIgnore: true */ url);}
+  catch(e1){
+    /* page CSP may block remote module imports: fetch the source and import it from a blob: URL instead */
+    const r=await fetch(url,{mode:'cors'});if(!r.ok)throw new Error('HTTP '+r.status);
+    const b=URL.createObjectURL(new Blob([await r.text()],{type:'text/javascript'}));
+    try{return await import(/* webpackIgnore: true */ b);}finally{setTimeout(()=>URL.revokeObjectURL(b),5000);}
+  }
+}
+const dcWamGroups=new WeakMap();
+async function dcWamGroup(ctx){
+  if(dcWamGroups.has(ctx))return dcWamGroups.get(ctx);
+  let g=['gxnstacord-host','gxnstacord-key'];
+  try{const sdk=await dcPlugImport('https://cdn.jsdelivr.net/npm/@webaudiomodules/sdk/+esm');const init=sdk.initializeWamHost||(sdk.default&&sdk.default.initializeWamHost);if(init)g=await init(ctx);}catch(_){}
+  dcWamGroups.set(ctx,g);return g;
+}
+async function dcPlugInstance(ctx,p){
+  const mod=await dcPlugImport(p.url),def=mod.default||mod;
+  if(def&&typeof def.createInstance==='function'){const g=await dcWamGroup(ctx);const inst=await def.createInstance(g[0],ctx);const n=inst.audioNode||inst;return{input:n,output:n,inst};}
+  if(typeof def==='function'){const r=await def(ctx);if(r&&r.audioNode)return{input:r.audioNode,output:r.audioNode};if(r&&r.input&&r.output)return r;if(r&&typeof r.connect==='function')return{input:r,output:r};}
+  throw new Error('not a WAM2 or factory plugin');
+}
+function dcPlugMakeSlot(ctx){
+  const input=ctx.createGain(),output=ctx.createGain();input.connect(output);
+  const slot={ctx,input,output,cache:new Map(),gen:0};DCPlug.slots.push(slot);dcPlugRebuild(slot);return slot;
+}
+async function dcPlugRebuild(slot){
+  const gen=++slot.gen,nodes=[];
+  for(const p of DCPlug.list){
+    if(!p.on){DCPlug.status[p.url]='off';continue;}
+    try{
+      let inst=slot.cache.get(p.url);if(!inst){DCPlug.status[p.url]='loading…';inst=await dcPlugInstance(slot.ctx,p);slot.cache.set(p.url,inst);}
+      nodes.push(inst);DCPlug.status[p.url]='running';
+    }catch(e){DCPlug.status[p.url]='error: '+(e&&e.message||e);}
+    if(gen!==slot.gen)return;
+  }
+  if(gen!==slot.gen||slot.ctx.state==='closed')return;
+  try{slot.input.disconnect();}catch(_){}
+  nodes.forEach(n=>{try{n.output.disconnect();}catch(_){}});
+  let prev=slot.input;
+  for(const n of nodes){try{prev.connect(n.input);prev=n.output;}catch(e){DCPlug.status[n.url||'?']='error: '+e.message;}}
+  prev.connect(slot.output);
+}
+
 function dcApoMakeSegment(ctx){
   apoIn=ctx.createGain();apoOut=ctx.createGain();apoDry=ctx.createGain();apoDry.gain.value=1;apoCur=null;
   apoIn.connect(apoDry);apoDry.connect(apoOut);
@@ -630,6 +690,7 @@ function dcLoudApply(st){
   try{const c=document.getElementById('dc-bypass-chip');if(c){c.classList.toggle('on',on);c.classList.toggle('auto',!!(on&&st.auto));c.querySelector('.dcb-state').textContent=on?(st.auto?'AUTO BYPASS':'BYPASS'):'LOUD ON';c.setAttribute('aria-pressed',on?'true':'false');}}catch(_){}
 }
 if(window.DCLoud)window.DCLoud.subscribe(dcLoudApply);
+window.__dcMicOut=()=>{const t=destTracks&&destTracks[0];return t&&t.readyState==='live'?t.clone():null;};
 if(window.DCRtc&&!window.DCRtc.micProvider)window.DCRtc.micProvider=()=>{const t=destTracks&&destTracks[0];return t&&t.readyState==='live'?t.clone():null;};
 /* Android browsers keep the context suspended until a touch: resume on any user gesture. */
 ['pointerdown','touchstart','touchend','click','keydown'].forEach(ev=>window.addEventListener(ev,()=>dcAudioKeepAlive(),{capture:true,passive:true}));
@@ -820,13 +881,13 @@ async function initAudio(stream){
   masterGain=audioCtx.createGain();masterGain.gain.value=S.output;
   mp3Gain=audioCtx.createGain();mp3Gain.gain.value=0;
 
-  const apoSeg=dcApoMakeSegment(audioCtx);vOut.connect(apoSeg.input);apoSeg.output.connect(clarFilter);clarFilter.connect(limNode);limNode.connect(masterGain);
+  const apoSeg=dcApoMakeSegment(audioCtx);const plugSlot=dcPlugMakeSlot(audioCtx);vOut.connect(apoSeg.input);apoSeg.output.connect(plugSlot.input);plugSlot.output.connect(clarFilter);clarFilter.connect(limNode);limNode.connect(masterGain);
   masterGain.connect(anaOut);mp3Gain.connect(masterGain);
 
   const dest=audioCtx.createMediaStreamDestination();
   apoGuardPre=audioCtx.createGain();apoGuard=audioCtx.createWaveShaper();apoGuard.oversample='none';apoGuardCurve=null;
   masterGain.connect(apoGuardPre);apoGuardPre.connect(apoGuard);apoGuard.connect(dest);
-  dcRawGain=audioCtx.createGain();srcNode.connect(dcRawGain);dcRawGain.connect(dest);dcRawMode=!!(window.DCLoud&&window.DCLoud.get().on);dcRawGain.gain.value=dcRawMode?1:0;if(dcRawMode&&apoGuardPre)apoGuardPre.gain.value=0;
+  dcRawGain=audioCtx.createGain();try{dcRawGain.channelCount=2;dcRawGain.channelCountMode='explicit';dcRawGain.channelInterpretation='speakers';}catch(_){}srcNode.connect(dcRawGain);dcRawGain.connect(dest);dcRawMode=!!(window.DCLoud&&window.DCLoud.get().on);dcRawGain.gain.value=dcRawMode?1:0;if(dcRawMode&&apoGuardPre)apoGuardPre.gain.value=0;
   processedStream=dest.stream;
   stream.getVideoTracks().forEach(t=>processedStream.addTrack(t));
 
@@ -2388,6 +2449,7 @@ function bindAll(bar,overlay,w){
     const q=document.createElement('div');q.id='dc-quick';
     q.innerHTML='<div class="dcq-row"><button class="dcq-best" data-q="best" type="button"><span>★</span> BEST OF ALL</button>'
       +'<button class="dcq-byp" data-q="bypass" data-dc-bypass type="button" aria-pressed="false"><b>BYPASS</b><span class="dcb-state">LOUD ON</span></button></div>'
+      +'<div class="dcq-row dcq-row2"><button class="dcq-pc'+((window.DCPlatform&&window.DCPlatform.on)?' on':'')+'" data-q="pc" type="button"><b>🖥 PC SIGN</b><span>'+((window.DCPlatform&&window.DCPlatform.on)?'DESKTOP SITE ON':'TAP: DESKTOP SITE')+'</span></button></div>'
       +'<div class="dcq-chips" role="group" aria-label="Quick presets">'
       +['CLEAN LOUD','CLEAR VOICE 100','GAMING PRO','BROADCAST','DEFAULT'].map(n=>'<button type="button" data-q="p" data-name="'+n+'">'+n+'</button>').join('')
       +'<button type="button" data-q="godoff" class="dcq-warn">GOD OFF</button></div>'
@@ -2408,9 +2470,10 @@ function bindAll(bar,overlay,w){
           if(el){if(el.tagName==='DETAILS')el.open=true;el.scrollIntoView({block:'start',behavior:'smooth'});}else toast('Section not loaded yet');
           return;
         }
+        else if(k==='pc'){if(window.DCPlatform){toast(window.DCPlatform.on?'Desktop site OFF — reloading…':'Desktop site ON (PC sign) — reloading…');setTimeout(()=>window.DCPlatform.toggle(),600);}return;}
         else if(k==='bypass'){window.DCLoud&&window.DCLoud.toggle();toast(window.DCLoud&&window.DCLoud.get().on?'BYPASS ON — clean mic, loud chain skipped':'Bypass off — loud chain active');return;}
         else if(k==='godoff'){if(window.__dcGodPreset)window.__dcGodPreset('off');toast('GOD engine output off');}
-        if(k!=='jump'&&k!=='bypass'){q.querySelectorAll('button:not([data-dc-bypass])').forEach(x=>x.classList.remove('on'));b.classList.add('on');}
+        if(k!=='jump'&&k!=='bypass'&&k!=='pc'){q.querySelectorAll('button:not([data-dc-bypass])').forEach(x=>x.classList.remove('on'));b.classList.add('on');}
       }catch(err){console.warn('GxnstaCord quick bar',err);}
     };
     q.addEventListener('click',onQ);jb.addEventListener('click',onQ);
