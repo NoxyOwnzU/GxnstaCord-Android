@@ -563,7 +563,7 @@ function dcApoMakeSegment(ctx){
 function dcApoGuard(on){
   if(!apoGuard||!apoGuardPre)return;
   try{
-    if(on&&window.DCApo&&apoGuardOn&&!dcRawMode){if(!apoGuardCurve)apoGuardCurve=window.DCApo.guardCurve();apoGuardPre.gain.value=0.5;apoGuard.curve=apoGuardCurve;}
+    if(on&&window.DCApo&&apoGuardOn&&!dcRawMode&&!(window.DCFull&&window.DCFull.on)){if(!apoGuardCurve)apoGuardCurve=window.DCApo.guardCurve();apoGuardPre.gain.value=0.5;apoGuard.curve=apoGuardCurve;}
     else{apoGuard.curve=null;apoGuardPre.gain.value=dcRawMode?0:1;}
   }catch(_){}
 }
@@ -581,7 +581,7 @@ function dcApoRebuild(){
       w.gain.setValueAtTime(0,t);w.gain.linearRampToValueAtTime(1,t+0.06);
       apoDry.gain.cancelScheduledValues(t);apoDry.gain.setValueAtTime(apoDry.gain.value,t);apoDry.gain.linearRampToValueAtTime(0,t+0.06);
       apoCur={chain,w};apoReport=chain.report;
-    }catch(e){apoError=String(e&&e.message||e);apoReport=[];console.warn('GxnstaCord APO build failed:',e);want&&toast('APO chain failed: '+apoError,4000);
+    }catch(e){apoError=String(e&&e.message||e);apoReport=[];console.warn('DC APO build failed:',e);want&&toast('APO chain failed: '+apoError,4000);
       apoDry.gain.cancelScheduledValues(t);apoDry.gain.setTargetAtTime(1,t,0.02);}
   }else{apoDry.gain.cancelScheduledValues(t);apoDry.gain.setValueAtTime(apoDry.gain.value,t);apoDry.gain.linearRampToValueAtTime(hostLive?0:1,t+0.06);if(!apoSpec)apoReport=[];}
   if(old){old.w.gain.cancelScheduledValues(t);old.w.gain.setValueAtTime(old.w.gain.value,t);old.w.gain.linearRampToValueAtTime(0,t+0.06);
@@ -591,7 +591,7 @@ function dcApoRebuild(){
 function dcActivateApo(item){
   if(!window.DCApo){toast('APO engine file did not load - reload the page',4000);return false;}
   const spec=item&&item.apo;if(!spec||!Array.isArray(spec.steps)||!spec.steps.length){toast('This set has no APO chain');return false;}
-  try{dcApplyConfig({...DC_DEFAULT_CONFIG,limOn:false,compOn:false},true);}catch(_){}   // neutral GxnstaCord base (no extra limiter/compressor fighting the chain)
+  /* v5.8: loading a chain no longer resets your own settings */
   apoSpec=spec;apoName=String(item.name||spec.name||'APO chain').slice(0,48);apoBypass=false;dcApoSave();
   S.activePreset=apoName;try{updatePresetBar(apoName);}catch(_){}
   dcApoRebuild();if(apoHost.live)dcApoHostSend('config');toast('APO chain active: '+apoName,3000);return true;
@@ -642,7 +642,7 @@ function dcApoHostEnsure(){
   if(!apoHost.on||apoHost.state==='connecting'||apoHost.state==='open')return;
   if(!audioCtx||!apoSpec)return;
   if(!apoSpec.raw){apoHost.state='off';apoHost.report=['This set was saved before DLL host support - import the .txt again.'];return;}
-  apoHost.state='connecting';apoHost.report=['Connecting to GxnstaCord VST Host on port '+apoHost.port+'...'];dcApoHostSend('connect');
+  apoHost.state='connecting';apoHost.report=['Connecting to DC VST Host on port '+apoHost.port+'...'];dcApoHostSend('connect');
 }
 function dcApoHostStop(msg){
   apoHost.live=false;apoHost.state='off';apoHost.queue.length=0;apoHost.primed=false;
@@ -666,13 +666,13 @@ function dcWatchdogStart(){
   dcWdT=setInterval(()=>{
     try{
       if(!audioCtx||audioCtx.state==='closed'||!anaIn||!anaOut)return;
-      if(audioCtx.state!=='running'){dcAudioKeepAlive();if(++dcWdSusp===30)toast('GxnstaCord audio is suspended - tap the screen once',5000);return;}
+      if(audioCtx.state!=='running'){dcAudioKeepAlive();if(++dcWdSusp===30)toast('DC audio is suspended - tap the screen once',5000);return;}
       dcWdSusp=0;anaIn.getFloatTimeDomainData(bi);anaOut.getFloatTimeDomainData(bo);
       let pi=0,po=0;for(let i=0;i<1024;i++){pi=Math.max(pi,Math.abs(bi[i]));po=Math.max(po,Math.abs(bo[i]));}
       if(po>=0.00002)dcWdBad=0;else if(pi>0.003&&!S.gateOn&&!window.KCFakeMute)dcWdBad++;   // only count moments where the mic speaks but nothing comes out
       if(dcWdBad>=8&&!dcRawMode){
         dcRawMode=true;if(dcRawGain)dcRawGain.gain.value=1;if(apoGuardPre)apoGuardPre.gain.value=0;
-        console.warn('GxnstaCord self-check: chain output silent (in '+pi.toFixed(4)+', out '+po.toFixed(6)+', ctx '+audioCtx.state+') - raw mic fallback active');
+        console.warn('DC self-check: chain output silent (in '+pi.toFixed(4)+', out '+po.toFixed(6)+', ctx '+audioCtx.state+') - raw mic fallback active');
         toast('Chain was silent - raw mic sent to Discord instead',5000);
       }
     }catch(_){}
@@ -690,6 +690,37 @@ function dcLoudApply(st){
   try{const c=document.getElementById('dc-bypass-chip');if(c){c.classList.toggle('on',on);c.classList.toggle('auto',!!(on&&st.auto));c.querySelector('.dcb-state').textContent=on?(st.auto?'AUTO BYPASS':'BYPASS'):'LOUD ON';c.setAttribute('aria-pressed',on?'true':'false');}}catch(_){}
 }
 if(window.DCLoud)window.DCLoud.subscribe(dcLoudApply);
+/* FULL SEND (v5.5): main engine — no limiter/guard, big mic + master boost. Restores the previous values when switched off. */
+let dcFullSaved=null;
+function dcFullApply(on){
+  try{
+    if(on){
+      if(!dcFullSaved)dcFullSaved={limOn:S.limOn,micBoost:S.micBoost,masterBoost:S.masterBoost,inputBoost:S.inputBoost};
+      S.limOn=false;S.micBoost=Math.max(S.micBoost,300);S.masterBoost=3;S.inputBoost=3;
+    }else if(dcFullSaved){Object.assign(S,dcFullSaved);dcFullSaved=null;}
+    if(typeof applyFX==='function'&&audioCtx)applyFX();
+    dcApoGuard(!!(apoSpec&&!apoBypass&&window.DCApo));
+    document.querySelectorAll('[data-dc-full]').forEach(b=>{b.classList.toggle('on',!!on);const l=b.querySelector('.dcb-state');if(l)l.textContent=on?'NO CEILING':'TAP';});
+  }catch(_){}
+}
+if(window.DCFull)window.DCFull.subscribe(dcFullApply);
+/* load an Equalizer-APO style text (incl. VSTPlugin lines) as the active chain */
+window.DCApoLoadText=function(text,name){try{const r=dcParseTxt(text,name||'Imported set');return dcActivateApo(r.items[0]);}catch(e){toast('Could not load chain: '+(e&&e.message||e),4000);return false;}};
+/* shared hook for the GOD panel: change main-engine settings (Wider / Reverb on both engines) */
+window.DCMain={set(p){try{dcApplyConfig(p,true);if(typeof safeApplyFX==='function')safeApplyFX();}catch(e){}},get(){return Object.assign({},S);}};
+/* NO LIMIT: every slider of the main panel gets a number box — type any value, the slider range stretches */
+(function(){
+  function add(r){
+    if(r.dataset.dcnum||r.classList.contains('dg-range')||r.classList.contains('dg-bothr')||r.closest('#pane-god'))return;r.dataset.dcnum='1';
+    const n=document.createElement('input');n.type='number';n.step='any';n.className='dc-num';n.value=r.value;n.setAttribute('aria-label','exact value');
+    n.addEventListener('change',()=>{const v=parseFloat(n.value);if(!isFinite(v))return;if(v>+r.max)r.max=v;if(v<+r.min)r.min=v;r.step='any';r.value=v;r.dispatchEvent(new Event('input',{bubbles:true}));r.dispatchEvent(new Event('change',{bubbles:true}));});
+    r.addEventListener('input',()=>{if(document.activeElement!==n)n.value=r.value;});
+    r.insertAdjacentElement('afterend',n);
+  }
+  function scan(){try{document.querySelectorAll('#kc-widget input[type=range]').forEach(add);}catch(_){}}
+  try{new MutationObserver(()=>{clearTimeout(scan._t);scan._t=setTimeout(scan,200);}).observe(document.documentElement,{childList:true,subtree:true});}catch(_){}
+  setTimeout(scan,1500);
+})();
 window.__dcMicOut=()=>{const t=destTracks&&destTracks[0];return t&&t.readyState==='live'?t.clone():null;};
 if(window.DCRtc&&!window.DCRtc.micProvider)window.DCRtc.micProvider=()=>{const t=destTracks&&destTracks[0];return t&&t.readyState==='live'?t.clone():null;};
 /* Android browsers keep the context suspended until a touch: resume on any user gesture. */
@@ -1213,7 +1244,7 @@ function showVoidIntro(){
   if(document.getElementById('dc-void-intro')||alreadyEntered)return;
   const layer=document.createElement('div');layer.id='dc-void-intro';
   const asset=(name)=>DC_ASSET_BASE?DC_ASSET_BASE+name:name;
-  layer.innerHTML=`<div class="dc-void-art"><img class="dc-void-hands" src="${asset('bg-hands.jpg')}" alt=""><img class="dc-void-gif" src="${asset('enter.gif')}" alt="GxnstaCord intro animation"></div><div class="dc-void-mark"><img src="${asset('logo.jpg')}" alt=""></div><div class="dc-void-title">ENTER THE VOID</div><div class="dc-void-sub">GXNSTACORD AUDIO ENGINE</div><button type="button" id="dc-void-enter">ENTER GXNSTACORD</button><button type="button" id="dc-void-skip">SKIP INTRO</button>`;
+  layer.innerHTML=`<div class="dc-void-art"><img class="dc-void-bg" src="${asset('dc-intro.webp')}" alt=""><img class="dc-void-hands" src="${asset('bg-hands.jpg')}" alt=""><img class="dc-void-gif" src="${asset('enter.gif')}" alt="DC intro animation"></div><div class="dc-void-mark"><img src="${asset('logo.jpg')}" alt=""></div><div class="dc-void-title">ENTER THE VOID</div><div class="dc-void-sub">DC AUDIO ENGINE</div><button type="button" id="dc-void-enter">ENTER DC</button><button type="button" id="dc-void-skip">SKIP INTRO</button>`;
   document.body.appendChild(layer);
   const dismiss=()=>{try{sessionStorage.setItem('gxnstacord.void.entered','1');}catch(_){}layer.classList.add('out');setTimeout(()=>layer.remove(),350);};
   layer.querySelector('#dc-void-enter')?.addEventListener('click',dismiss);
@@ -1227,13 +1258,13 @@ function showBoot(){
   <svg viewBox="0 0 120 120"><circle class="kc-boot-track" cx="60" cy="60" r="54"/><circle class="kc-boot-arc" cx="60" cy="60" r="54" transform="rotate(-135 60 60)"/></svg>
   <div id="kc-boot-inner"><div id="kc-boot-logo"><img src="${DC_ASSET_BASE}logo.jpg" alt=""></div><div id="kc-boot-ver">v5.2.0</div></div>
 </div>
-<div id="kc-boot-title">GxnstaCord</div>
+<div id="kc-boot-title">DC</div>
 <div id="kc-boot-sub">AUDIO FX ENGINE</div>
 <div id="kc-boot-status">INITIALIZING...</div>
 <div id="kc-boot-feat">
   <span>1B× GAIN</span><span>NOISE SUPPRESS</span><span>51 PRESETS</span><span>MORPH PAD</span><span>DUAL SPECTRUM</span>
 </div>
-<div id="kc-boot-credit">GXNSTACORD</div>`;
+<div id="kc-boot-credit">DC</div>`;
   document.body.appendChild(el);
   const msgs=['INITIALIZING...','LOADING AUDIO API...','BUILDING EQ CHAIN...','MOUNTING EFFECTS...','WIRING NEXUS CORE...','NOISE SUPPRESSOR ONLINE...','MORPH PAD READY...','SYSTEM ONLINE'];
   let mi=0;
@@ -1285,7 +1316,7 @@ function knob(id,lbl,val,on){
 ============================================================ */
 function buildWidget(){
   const bar=document.createElement('div');bar.id='kc-bar';
-  bar.innerHTML=`<div id="kc-bar-logo"><img src="${DC_ASSET_BASE}logo.jpg" alt=""></div><div id="kc-bar-sep"></div><span id="kc-bar-name">GxnstaCord</span><div id="kc-bar-live"><div id="kc-bar-dot"></div><span>LIVE</span></div>`;
+  bar.innerHTML=`<div id="kc-bar-logo"><img src="${DC_ASSET_BASE}logo.jpg" alt=""></div><div id="kc-bar-sep"></div><span id="kc-bar-name">DC</span><div id="kc-bar-live"><div id="kc-bar-dot"></div><span>LIVE</span></div>`;
   document.body.appendChild(bar);
 
   const overlay=document.createElement('div');overlay.id='kc-overlay';
@@ -1298,7 +1329,7 @@ function buildWidget(){
 <div id="kc-header">
   <div id="kc-header-left">
     <div id="kc-logo"><img src="${DC_ASSET_BASE}logo.jpg" alt=""></div>
-    <div><div id="kc-title">GxnstaCord</div><div id="kc-subtitle">Gxnsta Audio Engine</div></div>
+    <div><div id="kc-title">DC</div><div id="kc-subtitle">Gxnsta Audio Engine</div></div>
   </div>
   <div id="kc-header-right">
     <div id="kc-status-pill"><span class="dot"></span><span id="kc-status-lbl">INACTIVE</span></div>
@@ -1581,8 +1612,8 @@ function buildWidget(){
       </div>
     </div>
     <div class="kc-info-blk" style="margin-top:6px">
-      <h3>GxnstaCord v4.7.0 VOID EDITION</h3>
-      <div class="kc-credit">GXNSTACORD</div>
+      <h3>DC v4.7.0 VOID EDITION</h3>
+      <div class="kc-credit">DC</div>
       <div style="font-size:10px;color:rgba(255,255,255,0.3);margin-top:8px;line-height:1.8">
         1 Billion× Gain · Noise Suppressor · Sonic Morph Pad<br>
         Dual Spectrum Analyzer · 4 Reverb Types · 10-Band EQ<br>
@@ -1627,7 +1658,7 @@ function buildWidget(){
           <div class="dc-setting-row"><div><strong>Preamp ceiling</strong><div class="dc-help">Huge preamps (like +300 dB) are capped here and soft-saturated in stages. Anything past ~+80 dB sounds identical.</div></div><select id="dc-apo-cap"><option value="40">+40 dB</option><option value="60">+60 dB</option><option value="80">+80 dB</option><option value="120">+120 dB</option><option value="300">Full value (default)</option></select></div>
           <div class="dc-setting-row"><div><strong>Extra gain (dB)</strong><div class="dc-help">Added after the whole chain, 0 to 600 dB (300 dB = 1 followed by 15 zeros). Anything past about +80 dB just turns the signal into a full-scale square wave, and room noise becomes full volume too.</div></div><input id="dc-apo-extra" type="number" min="0" max="600" step="10" value="0" style="width:90px"></div>
           <div class="dc-setting-row"><div><strong>Clip guard</strong><div class="dc-help">Transparent below about -2 dB, then a smooth ceiling just under 0 dBFS, so loud presets (like +20 dB preamp) do not hard-clip and crackle. Turn off for a raw, unlimited signal.</div></div><label class="dc-switch"><input id="dc-apo-guard" type="checkbox" checked><span></span></label></div>
-          <div class="dc-setting-row"><div><strong>Use real DLL host</strong><div class="dc-help">Runs your actual .dll plugins via the GxnstaCord VST Host program on this PC (see companion folder). Falls back to the built-in chain if it is not running. <span id="dc-apo-host-state"></span></div></div><label class="dc-switch"><input id="dc-apo-host" type="checkbox"><span></span></label></div>
+          <div class="dc-setting-row"><div><strong>Use real DLL host</strong><div class="dc-help">Runs your actual .dll plugins via the DC VST Host program on this PC (see companion folder). Falls back to the built-in chain if it is not running. <span id="dc-apo-host-state"></span></div></div><label class="dc-switch"><input id="dc-apo-host" type="checkbox"><span></span></label></div>
           <div class="dc-setting-row"><div><strong>Host port</strong></div><input id="dc-apo-host-port" type="number" min="1024" max="65535" value="8777" style="width:90px"></div>
           <div id="dc-apo-report" class="dc-help" role="status"></div>
           <div class="dc-action-row"><button id="dc-apo-off" type="button" class="dc-danger">Turn chain off</button></div>
@@ -1638,7 +1669,7 @@ function buildWidget(){
       <div class="kc-card">
         <div class="kc-card-hdr"><div class="kc-card-title">Loads</div><span class="dc-meta" id="dc-load-active">DEFAULT active</span></div>
         <div class="kc-card-body">
-          <p class="dc-help">Built-in GxnstaCord presets are retained. Select a load to preview its settings, then apply it.</p>
+          <p class="dc-help">Built-in DC presets are retained. Select a load to preview its settings, then apply it.</p>
           <div class="dc-inline-form">
             <input id="dc-load-name" type="text" maxlength="48" placeholder="Save current as a load">
             <button id="dc-save-load" class="dc-primary" type="button">Save load</button>
@@ -1654,7 +1685,7 @@ function buildWidget(){
     </section>
     <section class="dc-lib-pane" id="dc-lib-modules">
       <div class="kc-card"><div class="kc-card-hdr"><div class="kc-card-title">Engine modules</div><span class="dc-meta">Source-verified</span></div>
-        <div class="kc-card-body"><p class="dc-help">These entries correspond to processing paths present in the supplied GxnstaCord source. Browser capability and an active microphone stream determine runtime availability.</p><div id="dc-module-list" class="dc-module-list"></div><button id="dc-open-reverb" type="button" class="dc-primary" style="margin-top:12px">Open Reverb &amp; Ambience controls</button></div>
+        <div class="kc-card-body"><p class="dc-help">These entries correspond to processing paths present in the supplied DC source. Browser capability and an active microphone stream determine runtime availability.</p><div id="dc-module-list" class="dc-module-list"></div><button id="dc-open-reverb" type="button" class="dc-primary" style="margin-top:12px">Open Reverb &amp; Ambience controls</button></div>
       </div>
     </section>
     <section class="dc-lib-pane" id="dc-lib-plugins">
@@ -1672,7 +1703,7 @@ function buildWidget(){
 
   <div class="kc-pane" id="pane-settings">
     <div class="kc-card"><div class="kc-card-hdr"><div class="kc-card-title">Interface</div></div><div class="kc-card-body">
-      <div class="dc-setting-row"><div><strong>Floating launcher</strong><div class="dc-help">Show or hide the GxnstaCord launcher.</div></div><label class="dc-switch"><input id="dc-launcher-toggle" type="checkbox" checked><span></span></label></div>
+      <div class="dc-setting-row"><div><strong>Floating launcher</strong><div class="dc-help">Show or hide the DC launcher.</div></div><label class="dc-switch"><input id="dc-launcher-toggle" type="checkbox" checked><span></span></label></div>
       <div class="dc-setting-row"><div><strong>Theme</strong><div class="dc-help">Choose the interface appearance.</div></div><select id="dc-theme-select"><option value="light">White / Red</option><option value="dark">Dark</option></select></div>
     </div></div>
     <div class="kc-card"><div class="kc-card-hdr"><div class="kc-card-title">Compatibility & status</div></div><div class="kc-card-body">
@@ -1681,14 +1712,14 @@ function buildWidget(){
       <div class="dc-status-row"><strong>Microphone permission</strong><span id="dc-mic-permission-status" class="dc-status">Checking…</span></div>
       <div class="dc-status-row"><strong>Microphone stream</strong><span id="dc-mic-stream-status" class="dc-status">No active stream</span></div>
       <div class="dc-status-row"><strong>Discord page</strong><span id="dc-discord-status" class="dc-status">Checking…</span></div>
-      <p class="dc-help">Mobile browsers may restrict microphone capture, audio routing, AudioWorklet modules, and background execution. GxnstaCord processes streams only when the browser grants access and the audio engine initializes successfully.</p>
+      <p class="dc-help">Mobile browsers may restrict microphone capture, audio routing, AudioWorklet modules, and background execution. DC processes streams only when the browser grants access and the audio engine initializes successfully.</p>
     </div></div>
     <div class="kc-card"><div class="kc-card-hdr"><div class="kc-card-title">Configuration & recovery</div></div><div class="kc-card-body">
       <div class="dc-action-row"><button id="dc-backup" type="button">Export configuration backup</button><button id="dc-restore" type="button">Restore backup</button><button id="dc-reset" type="button" class="dc-danger">Reset audio settings</button></div>
       <input id="dc-restore-file" type="file" accept=".json,application/json" hidden>
       <div id="dc-settings-status" class="dc-help" role="status"></div>
       <div class="dc-status-row"><strong>Last runtime error</strong><span id="dc-error-status" class="dc-status">No captured errors</span></div>
-      <div class="dc-version">GxnstaCord v4.7.0 VOID EDITION · Browser audio engine · Native VST hosting unavailable</div>
+      <div class="dc-version">DC v4.7.0 VOID EDITION · Browser audio engine · Native VST hosting unavailable</div>
     </div></div>
   </div>
 </div>
@@ -1746,7 +1777,7 @@ function toast(msg,dur=2500){
 
 
 /* ============================================================
-   GXNSTACORD LIBRARY + CONFIGURATION IO
+   DC LIBRARY + CONFIGURATION IO
 ============================================================ */
 const DC_STORE_KEY='gxnstacord.library.v1';
 const DC_LOAD_KEY='gxnstacord.loads.v1';
@@ -1778,11 +1809,11 @@ const DC_TOGGLES={
 const DC_MEMORY_STORE=new Map();
 let DC_IDB_READY=false,DC_IDB_DB=null;
 function dcStorage(){try{return typeof window!=='undefined'?window.localStorage:null;}catch(_){return null;}}
-function dcIDBOpen(){return new Promise((resolve,reject)=>{try{if(!window.indexedDB)return reject(new Error('IndexedDB unavailable'));const req=indexedDB.open('GxnstaCordFallback',1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('values'))req.result.createObjectStore('values');};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error('IndexedDB open failed'));}catch(e){reject(e);}});}
+function dcIDBOpen(){return new Promise((resolve,reject)=>{try{if(!window.indexedDB)return reject(new Error('IndexedDB unavailable'));const req=indexedDB.open('DCFallback',1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('values'))req.result.createObjectStore('values');};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error('IndexedDB open failed'));}catch(e){reject(e);}});}
 function dcIDBGet(db,key){return new Promise((resolve,reject)=>{try{const r=db.transaction('values','readonly').objectStore('values').get(key);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);}catch(e){reject(e);}});}
 function dcIDBSet(db,key,value){return new Promise((resolve,reject)=>{try{const t=db.transaction('values','readwrite');t.objectStore('values').put(value,key);t.oncomplete=()=>resolve(true);t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error);}catch(e){reject(e);}});}
 async function dcStorageBootstrap(){
-  try{DC_IDB_DB=await dcIDBOpen();for(const key of [DC_STORE_KEY,DC_LOAD_KEY,DC_UI_KEY,'gxnstacord.eqpresets.v1']){const v=await dcIDBGet(DC_IDB_DB,key);if(v!==undefined)DC_MEMORY_STORE.set(key,v);}}catch(e){console.warn('GxnstaCord fallback storage:',e?.message||e);}
+  try{DC_IDB_DB=await dcIDBOpen();for(const key of [DC_STORE_KEY,DC_LOAD_KEY,DC_UI_KEY,'gxnstacord.eqpresets.v1']){const v=await dcIDBGet(DC_IDB_DB,key);if(v!==undefined)DC_MEMORY_STORE.set(key,v);}}catch(e){console.warn('DC fallback storage:',e?.message||e);}
   DC_IDB_READY=true;
 }
 function dcReadStore(key,fallback=[]){
@@ -1821,7 +1852,7 @@ function dcValidateConfig(raw,allowEmpty=false){
     }else if(typeof current==='number'){
       if(typeof value!=='number'||!Number.isFinite(value)||Math.abs(value)>1e12)throw new Error('Setting "'+key+'" must be a valid finite number.');
       const sliderId=DC_SLIDERS[key],slider=sliderId&&document.getElementById(sliderId);
-      if(slider){const min=Number(slider.min),max=Number(slider.max);if(Number.isFinite(min)&&value<min||Number.isFinite(max)&&value>max)throw new Error('Setting "'+key+'" is outside its supported range ('+min+' to '+max+').');}
+      if(false&&slider){const min=Number(slider.min),max=Number(slider.max);if(Number.isFinite(min)&&value<min||Number.isFinite(max)&&value>max)throw new Error('Setting "'+key+'" is outside its supported range ('+min+' to '+max+').');}
       if(key==='humFreq'&&![50,60].includes(value))throw new Error('Hum frequency must be 50 or 60 Hz.');
       clean[key]=value;
     }else if(typeof current==='string'){
@@ -1829,7 +1860,7 @@ function dcValidateConfig(raw,allowEmpty=false){
       clean[key]=value;
     }
   }
-  if(!Object.keys(clean).length&&!allowEmpty)throw new Error('No recognized GxnstaCord settings were found.');
+  if(!Object.keys(clean).length&&!allowEmpty)throw new Error('No recognized DC settings were found.');
   return clean;
 }
 function dcApplyConfig(raw,keepApo){
@@ -1923,7 +1954,7 @@ function dcParseTxt(text,filename='Imported set'){
     if(fm){const f=Number(fm[2]),g=Number(fm[3]);if(Number.isFinite(f)&&Number.isFinite(g)){if(!Array.isArray(current.config.eq))current.config.eq=Array(10).fill(0);const idx=freq.map(Number).reduce((best,x,i,a)=>Math.abs(x-f)<Math.abs(a[best]-f)?i:best,0);current.config.eq[idx]=Math.max(-20,Math.min(20,current.config.eq[idx]+g));current.config.eqOn=true;filterSeen=true;}current.unknownLines.push('# Imported filter approximated to native EQ: '+rawLine);continue;}
     // Preserve but translate high preamp requests to the extension's accepted 0-100 range.
     const pm=line.match(/^Preamp:\s*([-+]?\d+(?:\.\d+)?)\s*dB/i);
-    if(pm){const n=Number(pm[1]);if(Number.isFinite(n)){preampValue=Math.max(preampValue,n);preampSeen=true;current.unknownLines.push('# Original '+rawLine+' (mapped/clamped to GxnstaCord inputBoost 0-100)');}continue;}
+    if(pm){const n=Number(pm[1]);if(Number.isFinite(n)){preampValue=Math.max(preampValue,n);preampSeen=true;current.unknownLines.push('# Original '+rawLine+' (mapped/clamped to DC inputBoost 0-100)');}continue;}
     if(/^VSTPlugin:\s*Library\s+ReverbSolo\.dll/i.test(line)){reverbChunks++;current.unknownLines.push('# VST reverb chunk retained as reference; native reverb approximated');continue;}
     if(/^VSTPlugin:\s*Library\s+Wider\.dll/i.test(line)){widerSeen=true;current.unknownLines.push('# VST width chunk retained as reference; native width approximated');continue;}
     if(/^VSTPlugin:\s*Library\s+(?:QuickHaas|kHs Haas)\.dll/i.test(line)){haasSeen=true;current.unknownLines.push('# VST Haas chunk retained as reference; native Haas approximated');continue;}
@@ -2001,7 +2032,7 @@ async function dcImportFile(file,kind='sets'){
   }catch(err){dcSetStatus('Import failed: '+err.message);toast('Import failed: '+err.message,4000);}
 }
 function dcExportSets(key=DC_STORE_KEY,filename='gxnstacord-sets.json'){
-  const data={format:'GxnstaCordLibrary',version:1,sets:dcReadStore(key,[])};
+  const data={format:'DCLibrary',version:1,sets:dcReadStore(key,[])};
   dcDownload(filename,JSON.stringify(data,null,2));
 }
 function dcExportTxt(){
@@ -2123,7 +2154,7 @@ function bindDeltaSettings(){
   if(launcher)launcher.addEventListener('change',()=>{dcSetUI({launcher:launcher.checked});const bar=document.getElementById('kc-bar');if(bar)bar.style.display=launcher.checked?'flex':'none';});
   const theme=document.getElementById('dc-theme-select');
   if(theme)theme.addEventListener('change',()=>{dcSetUI({theme:theme.value});document.getElementById('kc-widget')?.classList.toggle('dc-dark',theme.value==='dark');});
-  const backup=()=>dcDownload('gxnstacord-config-backup.json',JSON.stringify({format:'GxnstaCordBackup',version:1,config:dcCloneConfig(),sets:dcReadStore(DC_STORE_KEY,[]),loads:dcReadStore(DC_LOAD_KEY,[])},null,2));
+  const backup=()=>dcDownload('gxnstacord-config-backup.json',JSON.stringify({format:'DCBackup',version:1,config:dcCloneConfig(),sets:dcReadStore(DC_STORE_KEY,[]),loads:dcReadStore(DC_LOAD_KEY,[])},null,2));
   document.getElementById('dc-backup')?.addEventListener('click',backup);
   document.getElementById('dc-restore')?.addEventListener('click',()=>document.getElementById('dc-restore-file')?.click());
   document.getElementById('dc-restore-file')?.addEventListener('change',async e=>{
@@ -2138,7 +2169,7 @@ function bindDeltaSettings(){
     }catch(err){const st=document.getElementById('dc-settings-status');if(st)st.textContent='Restore failed: '+err.message;}
   });
   document.getElementById('dc-reset')?.addEventListener('click',()=>{
-    if(!confirm('Reset all audio settings to GxnstaCord defaults?'))return;
+    if(!confirm('Reset all audio settings to DC defaults?'))return;
     dcApplyConfig(DC_DEFAULT_CONFIG);S.activePreset='DEFAULT';updatePresetBar('DEFAULT');const st=document.getElementById('dc-settings-status');if(st)st.textContent='Audio settings reset to DEFAULT.';
   });
   const saved=dcGetUI();if(saved.launcher===false){const bar=document.getElementById('kc-bar');if(bar)bar.style.display='none';}
@@ -2449,6 +2480,7 @@ function bindAll(bar,overlay,w){
     const q=document.createElement('div');q.id='dc-quick';
     q.innerHTML='<div class="dcq-row"><button class="dcq-best" data-q="best" type="button"><span>★</span> BEST OF ALL</button>'
       +'<button class="dcq-byp" data-q="bypass" data-dc-bypass type="button" aria-pressed="false"><b>BYPASS</b><span class="dcb-state">LOUD ON</span></button></div>'
+      +'<div class="dcq-row dcq-row2"><button class="dcq-byp dcq-full" data-q="full" data-dc-full type="button"><b>🔥 FULL SEND</b><span class="dcb-state">TAP</span></button></div>'
       +'<div class="dcq-row dcq-row2"><button class="dcq-pc'+((window.DCPlatform&&window.DCPlatform.on)?' on':'')+'" data-q="pc" type="button"><b>🖥 PC SIGN</b><span>'+((window.DCPlatform&&window.DCPlatform.on)?'DESKTOP SITE ON':'TAP: DESKTOP SITE')+'</span></button></div>'
       +'<div class="dcq-chips" role="group" aria-label="Quick presets">'
       +['CLEAN LOUD','CLEAR VOICE 100','GAMING PRO','BROADCAST','DEFAULT'].map(n=>'<button type="button" data-q="p" data-name="'+n+'">'+n+'</button>').join('')
@@ -2456,7 +2488,7 @@ function bindAll(bar,overlay,w){
       +'';
     hdr.insertAdjacentElement('afterend',q);
     const jb=document.createElement('div');jb.id='dc-jump';jb.innerHTML='<div class="dcq-chips dcq-jump" role="group" aria-label="Jump to section"><em>JUMP</em>'
-      +[['Mic boost','MIC BOOST'],['Presets','ALLBEST'],['GOD','GOD MODE'],['Core','CORESTEREO'],['EQ','10-BAND EQ'],['Comp','COMPRESSOR & LIMITER'],['Modules','MODULES'],['Reverb','REVERB'],['Pitch','PITCH CONTROL'],['Noise','NOISE SUPPRESSOR'],['MP3','MP3 PLAYER'],['Mods','GXNSTACORD MODS'],['Mic test','MICROPHONE TEST'],['Settings','SETS']]
+      +[['Mic boost','MIC BOOST'],['Presets','ALLBEST'],['GOD','GOD MODE'],['Core','CORESTEREO'],['EQ','10-BAND EQ'],['Comp','COMPRESSOR & LIMITER'],['Modules','MODULES'],['Reverb','REVERB'],['Pitch','PITCH CONTROL'],['Noise','NOISE SUPPRESSOR'],['MP3','MP3 PLAYER'],['Mods','DC MODS'],['Mic test','MICROPHONE TEST'],['Settings','SETS']]
         .map(j=>'<button type="button" data-q="jump" data-key="'+j[1]+'">'+j[0]+'</button>').join('')+'</div>';
     q.insertAdjacentElement('afterend',jb);
     const onQ=e=>{
@@ -2470,11 +2502,12 @@ function bindAll(bar,overlay,w){
           if(el){if(el.tagName==='DETAILS')el.open=true;el.scrollIntoView({block:'start',behavior:'smooth'});}else toast('Section not loaded yet');
           return;
         }
+        else if(k==='full'){if(window.DCFull){window.DCFull.toggle();toast(window.DCFull.on?'FULL SEND — no ceiling, both engines boosted. Re-join voice if you hear no change':'FULL SEND off — protection back on');}return;}
         else if(k==='pc'){if(window.DCPlatform){toast(window.DCPlatform.on?'Desktop site OFF — reloading…':'Desktop site ON (PC sign) — reloading…');setTimeout(()=>window.DCPlatform.toggle(),600);}return;}
         else if(k==='bypass'){window.DCLoud&&window.DCLoud.toggle();toast(window.DCLoud&&window.DCLoud.get().on?'BYPASS ON — clean mic, loud chain skipped':'Bypass off — loud chain active');return;}
         else if(k==='godoff'){if(window.__dcGodPreset)window.__dcGodPreset('off');toast('GOD engine output off');}
         if(k!=='jump'&&k!=='bypass'&&k!=='pc'){q.querySelectorAll('button:not([data-dc-bypass])').forEach(x=>x.classList.remove('on'));b.classList.add('on');}
-      }catch(err){console.warn('GxnstaCord quick bar',err);}
+      }catch(err){console.warn('DC quick bar',err);}
     };
     q.addEventListener('click',onQ);jb.addEventListener('click',onQ);
     if(window.DCLoud)dcLoudApply(window.DCLoud.get());
@@ -2488,7 +2521,7 @@ function bindAll(bar,overlay,w){
     document.body.appendChild(c);if(window.DCLoud)dcLoudApply(window.DCLoud.get());
   })();
 
-  // GxnstaCord main navigation: keep all original audio panes and bindings intact.
+  // DC main navigation: keep all original audio panes and bindings intact.
   const mainTabs=[...document.querySelectorAll('.dc-main-tab')];
   function showMainSection(section){
     mainTabs.forEach(b=>b.classList.toggle('active',b.dataset.section===section));
@@ -2639,7 +2672,7 @@ function closeWidget(){
 
 
 /* ============================================================
-   GXNSTACORD ANDROID COMPANION (additive module)
+   DC ANDROID COMPANION (additive module)
    Talks to the Android companion app via the extension background worker (see injector.js / bridge-client.js).
    Nothing here routes audio: it synchronises settings, chain and plugin inventory only.
 ============================================================ */
@@ -2652,7 +2685,7 @@ window.addEventListener('message',ev=>{
 function dcBridgeCall(op,arg,timeout=12000){
   return new Promise(resolve=>{
     const id='dcb'+(++DC_CP.msgId)+'-'+Math.random().toString(36).slice(2);
-    const t=setTimeout(()=>{DC_CP.pending.delete(id);resolve({ok:false,error:'The GxnstaCord extension did not answer. Reload Discord, and make sure the extension is enabled.'});},timeout);
+    const t=setTimeout(()=>{DC_CP.pending.delete(id);resolve({ok:false,error:'The DC extension did not answer. Reload Discord, and make sure the extension is enabled.'});},timeout);
     DC_CP.pending.set(id,{resolve,t});
     window.postMessage({gxnstacordBridgeReq:true,id,op,arg},location.origin);
   });
@@ -2733,8 +2766,8 @@ async function dcCpSlot(id,field,value){
 function dcCompanionInit(){
   const pane=document.getElementById('dc-lib-plugins');if(!pane||document.getElementById('dc-cp-card'))return;
   const card=document.createElement('div');card.className='kc-card';card.id='dc-cp-card';
-  card.innerHTML='<div class="kc-card-hdr"><div class="kc-card-title">GxnstaCord Android Companion</div><span id="dc-cp-state" class="dc-status pending">Checking…</span></div><div class="kc-card-body">'
-   +'<p class="dc-help">Pairs this browser with the GxnstaCord Companion app on the <em>same phone</em> over a private loopback connection. It syncs settings, the processing chain and the plugin inventory. It does <strong>not</strong> send audio to Discord or replace Discord\'s microphone.</p>'
+  card.innerHTML='<div class="kc-card-hdr"><div class="kc-card-title">DC Android Companion</div><span id="dc-cp-state" class="dc-status pending">Checking…</span></div><div class="kc-card-body">'
+   +'<p class="dc-help">Pairs this browser with the DC Companion app on the <em>same phone</em> over a private loopback connection. It syncs settings, the processing chain and the plugin inventory. It does <strong>not</strong> send audio to Discord or replace Discord\'s microphone.</p>'
    +'<div id="dc-cp-info"></div>'
    +'<div class="dc-inline-form"><input id="dc-cp-port" type="number" min="1024" max="65535" placeholder="Port (default 8765)" aria-label="Companion bridge port"><button id="dc-cp-saveport" type="button">Set port</button><button id="dc-cp-refresh" type="button">Check connection</button></div>'
    +'<div id="dc-cp-pair-row" class="dc-inline-form" style="display:none"><input id="dc-cp-code" type="text" inputmode="numeric" maxlength="6" placeholder="6-digit code from the app" aria-label="Pairing code"><button id="dc-cp-pair" class="dc-primary" type="button">Pair</button></div>'
@@ -2755,7 +2788,7 @@ function dcCompanionInit(){
   dcCpPoll(true);
 }
 
-function dcBuildAll(){buildWidget();try{dcCompanionInit();}catch(e){console.warn('GxnstaCord companion module failed:',e&&e.message||e);}}
+function dcBuildAll(){buildWidget();try{dcCompanionInit();}catch(e){console.warn('DC companion module failed:',e&&e.message||e);}}
 async function dcStart(){await dcStorageBootstrap();if(document.body)dcBuildAll();else document.addEventListener('DOMContentLoaded',dcBuildAll,{once:true});}
 dcStart();
 })();

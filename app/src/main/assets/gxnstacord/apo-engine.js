@@ -53,7 +53,8 @@
         const rest = m[3] || '';
         const chunk = (rest.match(/ChunkData\s+"([^"]*)"/) || [])[1];
         const bytes = chunk ? b64bytes(chunk) : null;
-        const key = lib.toLowerCase().replace(/[^a-z0-9]/g, '');
+        let key = lib.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (/^reverbsolo/.test(key)) key = 'reverbsolo'; else if (/^wider/.test(key)) key = 'wider';   // ReverbSolo_1.dll, Wider_x64.dll ...
         if (key === 'wider') {
           const w = bytes ? f32at(bytes, 0) : NaN;
           spec.steps.push({ t: 'wider', w: Number.isFinite(w) ? clamp(w, 0, 1) : 0.5 });

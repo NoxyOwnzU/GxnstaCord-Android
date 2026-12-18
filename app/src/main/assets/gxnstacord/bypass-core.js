@@ -35,6 +35,76 @@
     };
   }
 
+  /* ---------- SETTINGS KEEPER (v5.8): nothing the user set is ever lost ----------
+   * 1) Carries over settings saved under the old DeltaCord names (key renamed to gxnstacord) once, without overwriting newer values.
+   * 2) Keeps a rolling backup of every GxnstaCord/dc-* setting and restores any key that goes missing (cleared by an update, a bug or a reset). */
+  (function () {
+    try {
+      var ls = window.localStorage, BK = 'gxnstacord.backup.v1', keys = [], i;
+      for (i = 0; i < ls.length; i++) keys.push(ls.key(i));
+      keys.forEach(function (k) {
+        if (/deltacord/i.test(k)) { var nk = k.replace(/deltacord/g, 'gxnstacord').replace(/DeltaCord/g, 'GxnstaCord').replace(/DELTACORD/g, 'GXNSTACORD'); if (ls.getItem(nk) == null) ls.setItem(nk, ls.getItem(k)); }
+      });
+      var mine = function (k) { return k !== BK && /^(dc-|gxnstacord)/i.test(k); };
+      var bk = {}; try { bk = JSON.parse(ls.getItem(BK) || '{}') || {}; } catch (_) { bk = {}; }
+      Object.keys(bk).forEach(function (k) { if (mine(k) && ls.getItem(k) == null) ls.setItem(k, bk[k]); });
+      var rm = Storage.prototype.removeItem;   // a key the app removes ON PURPOSE (e.g. you delete a saved set) is also dropped from the backup
+      Storage.prototype.removeItem = function (k) { try { if (this === ls && mine(k)) { var b2 = JSON.parse(ls.getItem(BK) || '{}'); delete b2[k]; ls.setItem(BK, JSON.stringify(b2)); } } catch (_) {} return rm.apply(this, arguments); };
+      var save = function () { try { var o = {}; try { o = JSON.parse(ls.getItem(BK) || '{}') || {}; } catch (_) { o = {}; } for (var j = 0; j < ls.length; j++) { var k = ls.key(j); if (mine(k)) o[k] = ls.getItem(k); } ls.setItem(BK, JSON.stringify(o)); } catch (_) {} };
+      setTimeout(save, 4000); setInterval(save, 15000); window.addEventListener('pagehide', save); window.DCSettingsBackup = save;
+    } catch (_) {}
+  })();
+
+  /* ---------- DCDuck: lower OTHER people's voices locally (v5.10) ----------
+   * Only changes what YOU hear on this device (media-element volume of remote voice streams). Never changes what is sent to Discord.
+   * level = percent of normal volume for the other voices (10 = quiet, 100 = normal). Persisted in 'dc-duck' / 'dc-duck-level'. */
+  if (!window.DCDuck) {
+    var dkOn = false, dkLvl = 10; try { dkOn = localStorage.getItem('dc-duck') === 'on'; var dl = parseFloat(localStorage.getItem('dc-duck-level')); if (isFinite(dl)) dkLvl = dl; } catch (_) {}
+    var remoteIds = function () {
+      var ids = {};
+      try { ((window.DCRtc && window.DCRtc.pcs) || []).forEach(function (pc) { try { pc.getReceivers().forEach(function (r) { if (r.track && r.track.kind === 'audio') ids[r.track.id] = 1; }); } catch (_) {} }); } catch (_) {}
+      return ids;
+    };
+    var isRemote = function (el, ids) {
+      try { var so = el.srcObject; if (!so || !so.getAudioTracks) return false; return so.getAudioTracks().some(function (t) { return ids[t.id]; }); } catch (_) { return false; }
+    };
+    var vd = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume');
+    var factor = function (el) { return dkOn && isRemote(el, remoteIds()) ? Math.max(0, dkLvl) / 100 : 1; };
+    if (vd && vd.set && vd.get) {
+      Object.defineProperty(HTMLMediaElement.prototype, 'volume', {
+        configurable: true, enumerable: vd.enumerable,
+        get: function () { return this.__dcBaseVol != null ? this.__dcBaseVol : vd.get.call(this); },
+        set: function (v) { this.__dcBaseVol = v; var f = factor(this); try { vd.set.call(this, Math.max(0, Math.min(1, v * f))); } catch (_) { vd.set.call(this, v); } }
+      });
+    }
+    var reapply = function () {
+      try { var ids = dkOn ? remoteIds() : {}; document.querySelectorAll('audio,video').forEach(function (el) {
+        var base = el.__dcBaseVol != null ? el.__dcBaseVol : vd.get.call(el);
+        el.__dcBaseVol = base; var f = dkOn && isRemote(el, ids) ? Math.max(0, dkLvl) / 100 : 1; try { vd.set.call(el, Math.max(0, Math.min(1, base * f))); } catch (_) {}
+      }); } catch (_) {}
+    };
+    setInterval(function () { if (dkOn) reapply(); }, 1500);
+    window.DCDuck = {
+      get: function () { return { on: dkOn, level: dkLvl }; },
+      set: function (on, level) { dkOn = !!on; if (level != null && isFinite(+level)) dkLvl = +level; try { localStorage.setItem('dc-duck', dkOn ? 'on' : 'off'); localStorage.setItem('dc-duck-level', String(dkLvl)); } catch (_) {} reapply(); },
+      reapply: reapply, applied: function (el) { return vd.get.call(el); }
+    };
+  }
+
+  /* ---------- DCFull: FULL SEND = no protective ceiling + both engines boosted (v5.5) ----------
+   * ON: GOD engine noCeil (no limiter, hard clip at digital full scale only) + main engine limiter/guard off + big gain. Persisted 'dc-full'. */
+  if (!window.DCFull) {
+    var fOn = false; try { fOn = localStorage.getItem('dc-full') === 'on'; } catch (_) {}
+    var fSubs = [];
+    window.DCFull = {
+      on: fOn,
+      get: function () { return this.on; },
+      set: function (v) { v = !!v; this.on = v; try { localStorage.setItem('dc-full', v ? 'on' : 'off'); } catch (_) {} var s = this; fSubs.slice().forEach(function (f) { try { f(v); } catch (_) {} }); },
+      toggle: function () { this.set(!this.on); },
+      subscribe: function (f) { fSubs.push(f); try { f(this.on); } catch (_) {} }
+    };
+  }
+
   /* ---------- DCPlatform: "desktop site / PC sign" (v5.4.0) ----------
    * Discord's web client builds its client properties (os / browser) from navigator.userAgent. On a phone that says Android/mobile.
    * ON = we present a Windows desktop Chrome (userAgent, platform, userAgentData.mobile=false) so Discord reports a desktop client.

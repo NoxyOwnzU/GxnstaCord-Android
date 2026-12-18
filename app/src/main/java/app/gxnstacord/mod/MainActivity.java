@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
         } catch (Exception e) { addLog("asset " + name + ": " + e); return ""; }
     }
     private static String afterDom(String src) {
-        return "(function(){var go=function(){try{\n" + src + "\n}catch(e){console.warn('GxnstaCord inject: '+e)}};"
+        return "(function(){var go=function(){try{\n" + src + "\n}catch(e){console.warn('DC inject: '+e)}};"
              + "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go);else go();})();";
     }
     private String css() {
@@ -128,7 +128,7 @@ public class MainActivity extends Activity {
 
         splash = new LinearLayout(this); splash.setOrientation(LinearLayout.VERTICAL); splash.setGravity(Gravity.CENTER); splash.setBackgroundColor(BG);
         splash.setPadding(dp(28), dp(28), dp(28), dp(28)); splash.setClickable(true);
-        TextView t = new TextView(this); t.setText("GXNSTACORD"); t.setTextColor(Color.WHITE); t.setTextSize(26); t.setTypeface(Typeface.DEFAULT_BOLD); t.setLetterSpacing(0.25f); t.setGravity(Gravity.CENTER);
+        TextView t = new TextView(this); t.setText("DC"); t.setTextColor(Color.WHITE); t.setTextSize(26); t.setTypeface(Typeface.DEFAULT_BOLD); t.setLetterSpacing(0.25f); t.setGravity(Gravity.CENTER);
         splash.addView(t);
         splashStatus = new TextView(this); splashStatus.setTextColor(Color.parseColor("#9aa3b2")); splashStatus.setTextSize(14); splashStatus.setGravity(Gravity.CENTER);
         splashStatus.setPadding(0, dp(14), 0, dp(10)); splash.addView(splashStatus);
@@ -146,7 +146,7 @@ public class MainActivity extends Activity {
     }
 
     private void showMenu() {
-        new AlertDialog.Builder(this).setTitle("GxnstaCord")
+        new AlertDialog.Builder(this).setTitle("DC")
             .setItems(new CharSequence[]{ "Reload", "Mode: " + modeName() + "  (tap to change)", "Desktop site (PC sign): " + (prefs.getBoolean("desk", true) ? "ON" : "OFF") + "  (tap to switch)", "Clear cache + reload", "Show log" }, (d, i) -> {
                 if (i == 0) reload(); else if (i == 1) chooseMode();
                 else if (i == 2) { prefs.edit().putBoolean("desk", !prefs.getBoolean("desk", true)).apply(); recreate(); }
@@ -165,7 +165,7 @@ public class MainActivity extends Activity {
     private void chooseMode() {
         new AlertDialog.Builder(this).setTitle("Mode")
             .setSingleChoiceItems(new CharSequence[]{
-                "Safe — plain Discord, no GxnstaCord scripts",
+                "Safe — plain Discord, extensions disabled",
                 "Lite — fast. Mic fixes + anti-cut + region-change guard (no panel)",
                 "Full — everything: panel, loud engine, bypass button (heavier)" }, mode, (d, i) -> {
                 prefs.edit().putInt("mode", i).putInt("fails", 0).apply(); d.dismiss(); recreate();

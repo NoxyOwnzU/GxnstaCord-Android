@@ -3,7 +3,7 @@ if(!window.__dw11_stereo){window.__dw11_stereo=true;
 window.__dw11_stereoActive=false;
 (function(){
 'use strict';
-var CONFIG={autoBypass:true,bitrate:96,enabled:false,pan:0,wider:1,gain:150,loudness:false,drive:1.4,mode:'tube',pitch:0,bass:0,treble:0,effect:'none',echoCancellation:false,noiseSuppression:false,autoGainControl:false,autoPan:false,autoPanRate:0.4,autoPanDepth:0,eightD:false,eightDRate:0.18,eightDDepth:80,battleComp:false,battleCompAmt:60,exciter:false,exciterAmt:50,subBass:false,subBassAmt:40,doubleVoice:false,doubleAmt:45,antiDiscord:false,transient:false,transientAmt:60,spaceDestroyer:false,spaceRoom:65,spaceDecay:55,spaceMix:45,dirtLab:false,dirtType:'fuzz',dirtDrive:65,dirtTone:50,discordGhost:false,ghostAmt:70,scrambler:false,autoLouder:false,autoLouderAmt:70,voiceDna:false,bassQuake:false,quakeAmt:65,hypnosis:false,multiBand:false,multiBandAmt:65,loudMax:false,loudMaxAmt:75,splHold:false,splHoldTime:75,clipStack:false,clipStackAmt:65,proximity:false,proximityAmt:60,wavefolder:false,waveAmt:65,dynBass:false,dynBassAmt:60,widenerPro:false,widenerAmt:70,sweetDrums:false,sweetDrumsAmount:0,inhead:false,inheadAmt:70,aboveHead:false,aboveHeadAmt:65,parallelHard:false,parallelAmt:65,lookahead:false,lookaheadAmt:70,chestRes:false,chestAmt:60,earCanal:false,earCanalAmt:70,earFatigue:false,earFatigueAmt:65,pack10x:false,pack10xGain:10,pierce:false,pierceAmt:75,insertable:false,insertableAmt:65,priorityClip:false,priorityAmt:80,gainRider:false,gainRiderAmt:70,subDrop:false,subDropAmt:65,growl:false,growlAmt:60,telephone:false,telephoneAmt:70,stutter:false,stutterAmt:55,ghostEcho:false,ghostEchoAmt:60,airExciter:false,airAmt:60,midPush:false,midPushAmt:65,zeroLim:false,zeroLimAmt:70,senderPrio:false,senderPrioAmt:80,hellfire:false,hellfireAmt:65,bloodmoon:false,bloodmoonAmt:60,whisper:false,whisperAmt:60,wargate:false,wargateAmt:62,nightmare:false,nightmareAmt:65,
+var CONFIG={rage:1,outTrim:0,clipMode:'off',noCeil:false,autoBypass:true,bitrate:96,enabled:false,pan:0,wider:1,gain:150,loudness:false,drive:1.4,mode:'tube',pitch:0,bass:0,treble:0,effect:'none',echoCancellation:false,noiseSuppression:false,autoGainControl:false,autoPan:false,autoPanRate:0.4,autoPanDepth:0,eightD:false,eightDRate:0.18,eightDDepth:80,battleComp:false,battleCompAmt:60,exciter:false,exciterAmt:50,subBass:false,subBassAmt:40,doubleVoice:false,doubleAmt:45,antiDiscord:false,transient:false,transientAmt:60,spaceDestroyer:false,spaceRoom:65,spaceDecay:55,spaceMix:45,dirtLab:false,dirtType:'fuzz',dirtDrive:65,dirtTone:50,discordGhost:false,ghostAmt:70,scrambler:false,autoLouder:false,autoLouderAmt:70,voiceDna:false,bassQuake:false,quakeAmt:65,hypnosis:false,multiBand:false,multiBandAmt:65,loudMax:false,loudMaxAmt:75,splHold:false,splHoldTime:75,clipStack:false,clipStackAmt:65,proximity:false,proximityAmt:60,wavefolder:false,waveAmt:65,dynBass:false,dynBassAmt:60,widenerPro:false,widenerAmt:70,sweetDrums:false,sweetDrumsAmount:0,inhead:false,inheadAmt:70,aboveHead:false,aboveHeadAmt:65,parallelHard:false,parallelAmt:65,lookahead:false,lookaheadAmt:70,chestRes:false,chestAmt:60,earCanal:false,earCanalAmt:70,earFatigue:false,earFatigueAmt:65,pack10x:false,pack10xGain:10,pierce:false,pierceAmt:75,insertable:false,insertableAmt:65,priorityClip:false,priorityAmt:80,gainRider:false,gainRiderAmt:70,subDrop:false,subDropAmt:65,growl:false,growlAmt:60,telephone:false,telephoneAmt:70,stutter:false,stutterAmt:55,ghostEcho:false,ghostEchoAmt:60,airExciter:false,airAmt:60,midPush:false,midPushAmt:65,zeroLim:false,zeroLimAmt:70,senderPrio:false,senderPrioAmt:80,hellfire:false,hellfireAmt:65,bloodmoon:false,bloodmoonAmt:60,whisper:false,whisperAmt:60,wargate:false,wargateAmt:62,nightmare:false,nightmareAmt:65,
 transientClip:false,transientClipAmt:70,
 clipUltra:false,clipUltraAmt:75,
 osClip:false,osClipAmt:70,
@@ -790,7 +790,7 @@ function makeStereoStream(monoStream){
       var cpMake=Math.pow(10,CONFIG.compMake/20); L*=cpMake; R*=cpMake;
     }
     // ── LIMITER (lookahead brickwall) ──
-    if(!!CONFIG.limOn){
+    if(!!CONFIG.limOn&&!CONFIG.noCeil){
       var lmCeil=Math.pow(10,CONFIG.limCeil/20), lmRel=1-Math.exp(-1000/(CONFIG.limRel*SR));
       limBufL[limIdx]=L; limBufR[limIdx]=R; limIdx=(limIdx+1)%limBufL.length;
       var lmLookIdx=(limIdx-limLook+limBufL.length)%limBufL.length;
@@ -802,9 +802,23 @@ function makeStereoStream(monoStream){
       L=lmLL*(lmGL<1?lmGL:1); R=lmRR*(lmGR<1?lmGR:1);
     }
 
-{ var mkFinal = 1.6 + CONFIG.gain/1000*0.4; // 1.6→2.0 with gain
+{ var _pg=(CONFIG.rage>0?CONFIG.rage:1)*(CONFIG.outTrim?Math.pow(10,CONFIG.outTrim/20):1);   // PC DROWNED: rage boost + output trim
+     if(_pg!==1){L*=_pg;R*=_pg;}
+     var _cm=CONFIG.clipMode;
+     if(_cm&&_cm!=='off'){
+       if(_cm==='soft'){L=Math.tanh(L);R=Math.tanh(R);}
+       else if(_cm==='hard'){L=L>0.9?0.9:L<-0.9?-0.9:L;R=R>0.9?0.9:R<-0.9?-0.9:R;}
+       else if(_cm==='square'){L=L>0.02?0.95:L<-0.02?-0.95:L*40;R=R>0.02?0.95:R<-0.02?-0.95:R*40;}
+       else if(_cm==='wavefold'){var _f=function(x){x=(x+1)%4; if(x<0)x+=4; return x<2?x-1:3-x;}; L=_f(L);R=_f(R);}
+       else if(_cm==='round'){L=L/(1+Math.abs(L));R=R/(1+Math.abs(R));L*=1.6;R*=1.6;}
+       else if(_cm==='clamp'){L=L>1?1:L<-1?-1:L;R=R>1?1:R<-1?-1:R;}
+     }
+     var mkFinal = 1.6 + CONFIG.gain/1000*0.4; // 1.6→2.0 with gain
+     if(CONFIG.noCeil){ L=Math.max(-1,Math.min(1,L*mkFinal)); R=Math.max(-1,Math.min(1,R*mkFinal)); }   // FULL SEND: no soft ceiling, only digital full scale
+     else{
      L = Math.tanh(L*mkFinal*1.18)/Math.tanh(1.18)*0.99; R = Math.tanh(R*mkFinal*1.18)/Math.tanh(1.18)*0.99;
      L=Math.max(-0.99,Math.min(0.99,L)); R=Math.max(-0.99,Math.min(0.99,R));
+     }
    }
    // AUTO DJ - bed synth fades in on silence, ducks on voice
    if(djOn){var djLvl=CONFIG.autoDjAmt/100;
@@ -888,7 +902,7 @@ function makeStereoStream(monoStream){
    if(_ld.warm>=0 && _gap>_bud*1.8 && !document.hidden){ _ld.drops.push(_t0); window.__dw11_meter.drops=(window.__dw11_meter.drops|0)+1; }
    _ld.warm++;
    while(_ld.drops.length && _t0-_ld.drops[0]>6000) _ld.drops.shift();
-   if(CONFIG.autoBypass!==false && window.DCLoud && _ld.warm>8 && !window.DCLoud.get().on && (_ld.ema>0.85 || _ld.drops.length>=4)){ log('overload ema='+_ld.ema.toFixed(2)+' drops='+_ld.drops.length+' -> auto bypass'); window.DCLoud.set(true,'overload'); }
+   if(CONFIG.autoBypass!==false && !CONFIG.noCeil && window.DCLoud && _ld.warm>8 && !window.DCLoud.get().on && (_ld.ema>0.85 || _ld.drops.length>=4)){ log('overload ema='+_ld.ema.toFixed(2)+' drops='+_ld.drops.length+' -> auto bypass'); window.DCLoud.set(true,'overload'); }
   }catch(e){}
  };
  var dest=ctx.createMediaStreamDestination(); try{dest.channelCount=2;dest.channelCountMode='explicit';dest.channelInterpretation='discrete';}catch(e){}
@@ -1159,3 +1173,15 @@ function rm(){['dw11-stereo-pill','dw11-stereo-panel','dw11-stereo-styles'].forE
 if(document.body) rm(); else document.addEventListener('DOMContentLoaded',rm);
 })();
 }
+
+/* FULL SEND (v5.5): no protective ceiling, loud engine pushed to the top. Driven by DCFull (bypass-core). */
+(function(){
+  var FULL={enabled:true,noCeil:true,autoBypass:false,limOn:false,loudness:true,gain:1500,drive:3.2,mode:'clip',compOn:false,bitrate:128};
+  var NORM={noCeil:false,autoBypass:true,limOn:true,limCeil:-1.5,loudness:false,gain:300,drive:1.6,mode:'tube'};
+  var first=true;
+  function go(on){
+    if(first&&!on){first=false;return;} first=false;
+    try{ if(window.__dw11_setConfig) window.__dw11_setConfig(JSON.stringify(on?FULL:NORM)); }catch(e){}
+  }
+  if(window.DCFull) window.DCFull.subscribe(go);
+})();

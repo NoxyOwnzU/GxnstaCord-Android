@@ -6,8 +6,8 @@ android {
         applicationId 'app.gxnstacord.mod'
         minSdk 24
         targetSdk 34
-        versionCode 540
-        versionName '5.4.0'
+        versionCode 5101
+        versionName '5.10.1'
     }
     buildTypes {
         release { minifyEnabled false }

@@ -65,7 +65,7 @@
   }
   function slider(key, label, min, max, step, val, unit) {
     return `<div class="dg-sl"><div class="dg-sl-top"><span>${esc(label)}</span><span class="dg-val" data-val="${key}">${val}${unit || ''}</span></div>
-      <input type="range" class="dg-range" data-key="${key}" data-unit="${unit || ''}" min="${min}" max="${max}" step="${step}" value="${val}"></div>`;
+      <div class="dg-sl-in"><input type="range" class="dg-range" data-key="${key}" data-unit="${unit || ''}" min="${min}" max="${max}" step="${step}" value="${val}"><input type="number" class="dg-num" data-numkey="${key}" step="any" value="${val}" aria-label="${esc(label)} exact value"></div></div>`;
   }
 
   const STYLE = `
@@ -75,7 +75,14 @@
   #pane-god strong,#pane-god .dg-sl-top,#pane-god .dg-mod-top,#pane-god .kc-card-title{color:#edf1f7!important}
   #pane-god .dc-help,#pane-god .dc-meta{color:#9aa3b2!important}
   .dg-sl{padding:6px 0}.dg-sl-top{display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px}
-  .dg-range{width:100%;accent-color:#d62828}
+  .dg-range,.dg-bothr{width:100%;accent-color:#ff4757;height:28px}
+  .dg-sl-in{display:flex;gap:10px;align-items:center}.dg-sl-in input[type=range]{flex:1 1 auto;min-width:0}
+  .dg-num{flex:0 0 76px;width:76px;min-height:34px;border-radius:10px;border:1px solid var(--dg-line);background:var(--dg-fill);color:inherit;font:600 12px/1 inherit;text-align:center;padding:0 6px}
+  .dg-num:focus{outline:2px solid #ff4757;outline-offset:1px}
+  .dg-hotcard{border-color:#ff475766!important;box-shadow:0 0 0 1px #ff475733,0 10px 28px #ff475722}
+  #pane-god .kc-card{border-radius:18px;background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.01))}
+  #pane-god .kc-card-title{letter-spacing:.14em;font-weight:800}
+  #pane-god button{transition:transform .08s,filter .15s}#pane-god button:active{transform:scale(.96);filter:brightness(1.2)}
   .dg-grid{display:grid;grid-template-columns:1fr;gap:2px}
   .dg-mod{border-bottom:1px solid var(--dg-line);padding:6px 0}.dg-mod:last-child{border-bottom:0}
   .dg-mod-top{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;font-weight:600}
@@ -111,7 +118,7 @@
 
 
   /* ---------- pane content ---------- */
-  const SECS = [['bypass', 'Bypass'], ['loud', 'Loud'], ['space', 'Space'], ['voice', 'Voice'], ['sets', 'Sets'], ['plugins', 'Plugins'], ['more', 'More'], ['mods', 'Mods']];
+  const SECS = [['bypass', 'Bypass'], ['loud', 'Loud'], ['space', 'Space'], ['voice', 'Voice'], ['sets', 'Sets'], ['plugins', 'Plugins'], ['pcd', 'Goated'], ['more', 'More'], ['mods', 'Mods']];
   const SPACE_RE = /space|rev|room|echo|delay|haas|wid|inhead|abovehead|behind|below|dist|flyby|eightd|autopan|circ|height|hypnosis|stutter|proximity|ghostecho|bassquake/i;
   const LOUD_RE = /loud|clip|hell|blood|rms|pack10x|pierce|nightmare|wargate|scream|crush|fold|dirt|growl|wave|splhold|zerolim|battle|multiband|gainrider|priority|exciter|earfatigue|earcanal|chest|subdrop|subbass|dynbass|midpush|airexciter|transient|sunnasoft|sunnatruepeak|sunnalufs|lookahead|parallel/i;
   const VOICE_RE = /sunna|^jc|telephone|whisper|doublevoice|voicedna|scrambler|antidiscord|discordghost|sweetdrums|spectilt|mssat|autodj|insertable|senderprio/i;
@@ -124,7 +131,7 @@
     const cfg = eng ? getCfg() : {};
     const equiOn = lsGet(LS_EQUI) !== 'off';
     const engOn = lsGet(LS_ENGINE) !== 'off';
-    const sec = { bypass: '', loud: '', space: '', voice: '', sets: '', plugins: '', more: '', mods: '' };
+    const sec = { bypass: '', loud: '', space: '', voice: '', sets: '', plugins: '', pcd: '', more: '', mods: '' };
     const add = (k, html) => { sec[k] += html; };
     const locked = (what) => card('Locked', '', `<div class="dg-note">Switch on <b>GOD engine</b> (Bypass tab) and reload Discord to unlock ${what}.</div>`);
 
@@ -190,23 +197,122 @@
         `<div class="dg-note">Start with <b>Clear loud</b> in the Sets tab. Aggressive modes make you louder but less clear.</div>`));
       add('loud', card('Gain & drive', '',
         row('Mode', 'Saturation character. tube = warm and clear, scream = harsh.', modeSel) +
-        slider('gain', 'Gain (100 = ×1, 200 = ×2)', 50, 3000, 10, cfg.gain || 150) +
-        slider('drive', 'Drive', 0.5, 6, 0.1, cfg.drive ?? 1.4) +
+        slider('gain', 'Gain (100 = ×1, no upper limit — type any number)', 0, 5000, 10, cfg.gain || 150) +
+        slider('drive', 'Drive (type any number)', 0, 20, 0.1, cfg.drive ?? 1.4) +
         row('Loudness shaping', '', sw('dg-c-loudness', cfg.loudness)) +
         row('Limiter', 'Keeps peaks from clipping. Leave ON.', sw('dg-c-limOn', cfg.limOn)) +
-        slider('limCeil', 'Limiter ceiling (dB)', -20, 0, 0.5, cfg.limCeil ?? -1)));
+        row('No ceiling (FULL SEND)', 'Removes the limiter and soft ceiling and turns auto-protect off. Loudest possible, only the digital maximum stops it. Can distort and cut on weak phones.', sw('dg-c-noCeil', cfg.noCeil)) +
+        slider('limCeil', 'Limiter ceiling (dB)', -60, 12, 0.5, cfg.limCeil ?? -1)));
       add('loud', modCard('loud', 'Loud modules (Hell Fire, Blood Moon, RMS Max, clippers…)'));
     }
 
     /* ---- SPACE ---- */
     if (!eng) add('space', locked('Space (reverb, echo, 8D…)'));
     else {
+      const bw = cfg.wider ?? 1, brv = cfg.revVerb ? (cfg.revMix ?? 35) : 0, bd = Math.max(0.2, (cfg.revDecay ?? 55) / 20);
+      const bsl = (id, lab, mn, mx, st, v) => `<div class="dg-sl"><div class="dg-sl-top"><span>${lab}</span></div><div class="dg-sl-in"><input type="range" class="dg-bothr" id="${id}" min="${mn}" max="${mx}" step="${st}" value="${v}"><input type="number" class="dg-num" id="${id}-n" step="any" value="${v}"></div></div>`;
+      add('space', card('Wider + Reverb · BOTH engines', 'one control, both engines',
+        bsl('dg-bw', 'Wider (1 = normal, no upper limit)', 0, 10, 0.05, bw) +
+        bsl('dg-brv', 'Reverb amount % (0 = off, no upper limit)', 0, 100, 1, brv) +
+        bsl('dg-bdec', 'Reverb length (seconds)', 0.2, 12, 0.1, bd) +
+        row('Reverb type', 'Main engine room model.', `<select id="dg-bty" class="dg-sel2">${['room', 'hall', 'cathedral'].map((m) => `<option value="${m}">${m}</option>`).join('')}</select>`) +
+        `<div class="dg-note" id="dg-bwv">Moves Wider and Reverb on the GOD engine and the main engine together. Type any number in the box to go past the slider.</div>`, 'dg-hotcard'));
       add('space', card('Space', '',
         row('Effect', 'Basic voice effect.', `<select data-key="effect" class="dg-sel">${['none', 'echo', 'robot'].map((m) => `<option value="${m}"${cfg.effect === m ? ' selected' : ''}>${m}</option>`).join('')}</select>`) +
-        slider('wider', 'Stereo width', 0, 3, 0.05, cfg.wider ?? 1) +
+        slider('wider', 'Stereo width (type any number)', 0, 10, 0.05, cfg.wider ?? 1) +
         slider('pan', 'Pan', -1, 1, 0.05, cfg.pan || 0) +
         `<div class="dg-note">Reverb, echo, delay, room, 8D and positioning modules are below.</div>`));
       add('space', modCard('space', 'Reverb · Echo · Room · 8D · Position'));
+    }
+
+    /* ---- PC DROWNED (every RaZeRIP setting, mapped onto this engine) ---- */
+    if (!eng) add('pcd', locked('the Goated settings'));
+    else {
+      const mx = (k, l, mn, mxv, st, unit) => slider(k, l, mn, mxv, st, cfg[k] ?? 0, unit);
+      const tg = (k, l, help) => row(l, help || '', sw('dg-c-' + k, cfg[k]));
+      const tgAmt = (k, a, l, help) => tg(k, l, help) + mx(a, l + ' amount', 0, 100, 1);
+      const sel = (k, opts) => `<select data-key="${k}" class="dg-sel">${opts.map((m) => `<option value="${m}"${String(cfg[k]) === String(m) ? ' selected' : ''}>${m}</option>`).join('')}</select>`;
+      add('pcd', `<div class="dg-note"><b>Goated</b> — all the RaZeRIP voice settings in one place. Moving anything switches the loud engine ON. Type any number in a box to go past the slider. Save the whole thing from <b>Sets → My sets</b>.</div>`);
+      add('pcd', card('Master · Rage · Output', '',
+        mx('gain', 'Master gain (100 = ×1)', 0, 5000, 10) +
+        mx('rage', 'Rage boost (×, 1 = off)', 1, 50, 0.1, '×') +
+        mx('drive', 'Distortion / drive', 0, 20, 0.1) +
+        mx('outTrim', 'Output trim (dB)', -40, 40, 0.5, ' dB') +
+        row('Clip mode', 'off · soft · hard · square · wavefold · round · clamp', sel('clipMode', ['off', 'soft', 'hard', 'square', 'wavefold', 'round', 'clamp'])) +
+        tg('noCeil', 'Voice lock / uncapped', 'Bypasses the limiter and soft ceiling (digital maximum only).') +
+        tg('limOn', 'Limiter') +
+        tg('autoBypass', 'Auto-protect') +
+        tg('loudness', 'Loudness shaping')));
+      add('pcd', card('Bass · Treble · Tone', '',
+        mx('bass', 'Bass boost (dB)', -12, 24, 1, ' dB') +
+        mx('treble', 'Treble boost (dB)', -12, 24, 1, ' dB') +
+        tgAmt('subBass', 'subBassAmt', 'Sub bass') +
+        tgAmt('dynBass', 'dynBassAmt', 'Dynamic bass') +
+        tgAmt('exciter', 'exciterAmt', 'Exciter') +
+        tgAmt('airExciter', 'airAmt', 'Air exciter') +
+        tgAmt('pierce', 'pierceAmt', 'Pierce') +
+        tgAmt('chestRes', 'chestAmt', 'Chest') +
+        mx('pitch', 'Pitch (semitones)', -24, 24, 1)));
+      add('pcd', card('Distortion · Wavefold · Rage', '',
+        tgAmt('dirtLab', 'dirtDrive', 'Distortion lab') +
+        mx('dirtTone', 'Distortion tone', 0, 100, 1) +
+        tgAmt('wavefolder', 'waveAmt', 'Wavefold') +
+        tgAmt('hellfire', 'hellfireAmt', 'Hell Fire') +
+        tgAmt('bloodmoon', 'bloodmoonAmt', 'Blood Moon') +
+        tgAmt('rmsMax', 'rmsMaxAmt', 'RMS Max') +
+        tgAmt('clipUltra', 'clipUltraAmt', 'Clip ultra') +
+        tgAmt('loudMax', 'loudMaxAmt', 'Loud max')));
+      add('pcd', card('PC Reverb · Hall', '',
+        tg('revVerb', 'PC reverb / VST hall') +
+        mx('revMix', 'Verb amount %', 0, 100, 1, '%') +
+        mx('revRoom', 'Room size', 0, 100, 1) + mx('revDecay', 'Decay', 0, 100, 1) +
+        mx('revPre', 'Pre-delay', 0, 100, 1) + mx('revDamp', 'Reverb tone (damping)', 0, 100, 1) + mx('revWidth', 'Reverb width', 0, 200, 1) +
+        tgAmt('room', 'roomAmt', 'Room') + tgAmt('hdelay', 'hdelayAmt', 'Delay')));
+      add('pcd', card('Stereo · Wider · Spatial · Pan', '',
+        mx('wider', 'Wider (×, 1 = normal)', 0, 10, 0.05) +
+        tgAmt('widenerPro', 'widenerAmt', 'Stereo widener pro') +
+        tgAmt('haasWide', 'haasAmt', 'Haas wide') +
+        mx('pan', 'Pan / balance L-R', -1, 1, 0.05) +
+        tg('mono', 'Mono') +
+        tg('sunnaMonoCompat', 'Mono-safe (121 mode)', 'Keeps the voice solid when summed to mono.') +
+        tg('autoPan', 'Auto-pan') + mx('autoPanRate', 'Auto-pan speed', 0.05, 4, 0.05) + mx('autoPanDepth', 'Auto-pan depth', 0, 100, 1) +
+        tg('eightD', '8D sine') + mx('eightDRate', '8D speed', 0.05, 1.2, 0.01) + mx('eightDDepth', '8D depth', 0, 100, 1) +
+        tgAmt('aboveHead', 'aboveHeadAmt', 'Above') + tgAmt('behind', 'behAmt', 'Behind') + tgAmt('below', 'belAmt', 'Below') +
+        tgAmt('circ', 'circAmt', 'Circle') + tgAmt('height', 'heightAmt', 'Height')));
+      add('pcd', card('Voice changer · Effects', '',
+        row('Effect', 'none · echo · robot', sel('effect', ['none', 'echo', 'robot'])) +
+        tgAmt('telephone', 'telephoneAmt', 'Phone / telephone') +
+        tgAmt('growl', 'growlAmt', 'Growl') + tgAmt('stutter', 'stutterAmt', 'Stutter') +
+        tgAmt('doubleVoice', 'doubleAmt', 'Double voice') + tgAmt('ghostEcho', 'ghostEchoAmt', 'Ghost echo') +
+        tgAmt('whisper', 'whisperAmt', 'Whisper') + tgAmt('nightmare', 'nightmareAmt', 'Nightmare')));
+      add('pcd', card('Gate · Compressor · Priority', '',
+        tgAmt('sunnaGate', 'sunnaGateAmt', 'Gate') +
+        tg('compOn', 'Compressor') + mx('compThr', 'Threshold (dB)', -60, 0, 1) + mx('compRatio', 'Ratio ×10', 5, 200, 5) + mx('compMake', 'Make-up (dB)', -12, 24, 1) +
+        tgAmt('priorityClip', 'priorityAmt', 'Priority voice') +
+        tgAmt('senderPrio', 'senderPrioAmt', 'Priority send')));
+      const dk = window.DCDuck ? window.DCDuck.get() : { on: false, level: 10 };
+      add('pcd', card('XenoCord · Voice FX · Always loud', '',
+        tgAmt('autoLouder', 'autoLouderAmt', 'Auto-louder') +
+        tgAmt('gainRider', 'gainRiderAmt', 'Gain rider') +
+        tgAmt('priorityClip', 'priorityAmt', 'Priority voice') +
+        tg('voiceDna', 'Voice DNA lock') +
+        tgAmt('discordGhost', 'ghostAmt', 'Ghost') +
+        tgAmt('insertable', 'insertableAmt', 'Insertable streams bypass') +
+        tgAmt('earFatigue', 'earFatigueAmt', 'Stereo ear fatigue') +
+        row('Audio source', '0 = mic, 1 = MP3 only (super loud outgoing)', sel('audioMode', ['0', '1'])) +
+        mx('musicVol', 'MP3 volume', 0, 200, 1) +
+        mx('pitch', 'VE pitch (semitones)', -24, 24, 1) + mx('bass', 'VE bass (dB)', -12, 24, 1) +
+        row('VE robot / echo', 'none · echo · robot', sel('effect', ['none', 'echo', 'robot'])) +
+        tg('revVerb', 'VE reverb')));
+      add('pcd', card('Duck other voices (this device only)', dk.on ? 'ON' : 'OFF',
+        row('Duck other voices', 'Lowers everyone else locally so your voice stays on top. Only changes what YOU hear — nothing is sent to Discord.', sw('dg-duck', dk.on)) +
+        `<div class="dg-sl"><div class="dg-sl-top"><span>Other voices volume % (0–100; the browser cannot go above normal)</span></div><div class="dg-sl-in"><input type="range" class="dg-bothr" id="dg-duck-l" min="0" max="100" step="1" value="${dk.level}"><input type="number" class="dg-num" id="dg-duck-l-n" step="any" value="${dk.level}"></div></div>
+         <div class="dg-note">Works on the voice playback elements of the Discord page. If a call is played another way it may not change; tell me and I will adapt it.</div>`));
+      add('pcd', card('Network · Opus', '',
+        row('Opus bitrate (kbps)', 'Sent to Discord. Higher = clearer, uses more data.', `<select id="dg-bitrate2" class="dg-sel2">${[32, 48, 64, 96, 128, 192, 256, 510].map((b) => `<option value="${b}"${(cfg.bitrate || 96) === b ? ' selected' : ''}>${b}</option>`).join('')}</select>`) +
+        `<div class="dg-note">Not in this app: token login, script-killer, other-voice ducking and screen-share ghosting — they belong to RaZeRIP's own Discord client, not to a voice-effects engine.</div>`));
+      add('pcd', card('One-tap sets', '',
+        `<div class="dg-btns dg-sets"><button data-preset="raze4x" type="button" class="dg-hot">4× GAIN + 100% VERB</button><button data-preset="razemax" type="button">RAZE MAX</button><button data-preset="razeraw" type="button">RAZE RAW</button></div>`));
     }
 
     /* ---- VOICE ---- */
@@ -240,6 +346,7 @@
         <button data-preset="best" type="button">Best of all</button>
         <button data-preset="clean" type="button">Clean stereo</button>
         <button data-preset="loud" type="button">Loud</button>
+        <button data-preset="fullsend" type="button" class="dg-hot">🔥 FULL SEND</button>
         <button data-preset="hellfire" type="button">Hell Fire</button>
         <button data-preset="bloodmoon" type="button">Blood Moon</button>
         <button data-preset="rms" type="button">RMS Max</button>
@@ -266,7 +373,7 @@
     add('plugins', card('Real VST (.dll) plugins', '',
       `<div class="dg-note"><b>Android / browser:</b> a phone browser or app cannot run native VST or VST3 files — that is a hard platform limit, not a missing feature.<br><br>
        <b>On a Windows PC</b> real VST2 .dll files run through the GxnstaCord VST Host (the <code>companion</code> folder): start it, then open <b>PRESETS → Sets → APO chain engine</b> and tick “Use real DLL host”. Equalizer APO / VST chain .txt files can also be imported there; without the host they are approximated with built-in effects.</div>
-       <div class="dg-btns"><button id="dg-pl-sets" type="button">Open VST / APO sets</button></div>`));
+       <div class="dg-btns"><button id="dg-pl-wr" type="button" class="dg-hot">Load Wider + ReverbSolo chain</button><button id="dg-pl-sets" type="button">Open VST / APO sets</button></div>`));
 
     /* ---- MORE + MODS ---- */
     if (eng) {
@@ -305,11 +412,15 @@
     hellfire: { enabled: true, loudness: true, drive: 1.9, gain: 400, mode: 'tube', hellfire: true, hellfireAmt: 65, compOn: true, compThr: -24, compRatio: 40, limOn: true, limCeil: -1.5, bitrate: 96 },
     bloodmoon: { enabled: true, loudness: true, drive: 1.7, gain: 350, mode: 'tube', bloodmoon: true, bloodmoonAmt: 60, limOn: true, limCeil: -1.5, bitrate: 96 },
     rms: { enabled: true, loudness: true, drive: 1.6, gain: 350, mode: 'tube', rmsMax: true, rmsMaxAmt: 70, compOn: true, compThr: -26, compRatio: 50, limOn: true, limCeil: -1.5, bitrate: 96 },
+    raze4x: { enabled: true, gain: 400, revVerb: true, revMix: 100, limOn: true, limCeil: -1.5, bitrate: 96 },
+    razemax: { enabled: true, gain: 1200, rage: 4, drive: 3, clipMode: 'soft', loudness: true, noCeil: true, autoBypass: false, limOn: false, bitrate: 128 },
+    razeraw: { enabled: true, gain: 100, rage: 1, drive: 1, outTrim: 0, clipMode: 'off', loudness: false, limOn: false, noCeil: false, revVerb: false, bitrate: 128 },
+    fullsend: { enabled: true, noCeil: true, autoBypass: false, limOn: false, loudness: true, gain: 1500, drive: 3.2, mode: 'clip', compOn: false, bitrate: 128 },
     cinema: { enabled: true, eightD: true, eightDRate: 0.18, eightDDepth: 80, revVerb: true, revMix: 35, wider: 1.5, limOn: true, limCeil: -1.5, gain: 200 },
     space: { enabled: true, revVerb: true, revMix: 40, room: true, roomAmt: 45, hdelay: true, hdelayAmt: 30, wider: 1.4, limOn: true, limCeil: -1.5, gain: 200 },
     bass: { enabled: true, bassQuake: true, quakeAmt: 65, subBass: true, subBassAmt: 40, limOn: true, limCeil: -1.5, gain: 250 },
   };
-  const SET_LABEL = { clearloud: 'Clear loud', best: 'Best of all', clean: 'Clean stereo', loud: 'Loud', hellfire: 'Hell Fire', bloodmoon: 'Blood Moon', rms: 'RMS Max', cinema: 'Cinematic 8D', space: 'Big space', bass: 'Bass quake' };
+  const SET_LABEL = { clearloud: 'Clear loud', best: 'Best of all', clean: 'Clean stereo', loud: 'Loud', hellfire: 'Hell Fire', fullsend: 'FULL SEND', raze4x: '4x GAIN + 100% VERB', razemax: 'RAZE MAX', razeraw: 'RAZE RAW', bloodmoon: 'Blood Moon', rms: 'RMS Max', cinema: 'Cinematic 8D', space: 'Big space', bass: 'Bass quake' };
 
   /* used by the QUICK bar in the main widget */
   window.__dcGodPreset = function (n) {
@@ -382,6 +493,13 @@
       };
     });
     const brSel = $('#dg-bitrate', pane); if (brSel) brSel.onchange = () => { if (engineLoaded()) { setCfg({ bitrate: +brSel.value }); toast('Voice bitrate ' + brSel.value + ' kbps'); } else toast('Needs the GOD engine'); };
+    const dkS = $('#dg-duck', pane), dkR = $('#dg-duck-l', pane), dkN = $('#dg-duck-l-n', pane);
+    if (dkS && window.DCDuck) {
+      dkS.onchange = () => { window.DCDuck.set(dkS.checked, dkR.value); toast(dkS.checked ? 'Other voices ducked to ' + dkR.value + '%' : 'Other voices back to normal'); };
+      dkR.oninput = () => { dkN.value = dkR.value; window.DCDuck.set(dkS.checked, dkR.value); };
+      dkN.onchange = () => { const v = parseFloat(dkN.value); if (!isFinite(v)) return; dkR.value = Math.min(100, Math.max(0, v)); dkR.oninput(); };
+    }
+    const br2 = $('#dg-bitrate2', pane); if (br2) br2.onchange = () => applyCfg({ bitrate: +br2.value });
     const desk = $('#dg-desk', pane); if (desk) desk.onclick = () => { if (!window.DCPlatform) return; toast(window.DCPlatform.on ? 'Desktop site OFF — reloading…' : 'Desktop site ON (PC sign) — reloading…'); setTimeout(() => window.DCPlatform.toggle(), 600); };
     const plAdd = $('#dg-pl-add', pane); if (plAdd) {
       plAdd.onclick = () => { const u = $('#dg-pl-url', pane).value.trim(); if (!u) return toast('Paste a plugin URL first'); window.DCPlugins && window.DCPlugins.add(u) ? (toast('Plugin added — loading…'), setTimeout(() => build(pane), 400)) : toast('Already added'); };
@@ -393,6 +511,10 @@
       };
       pane.querySelectorAll('[data-pldel]').forEach((b) => { b.onclick = () => { window.DCPlugins.remove(+b.dataset.pldel); build(pane); }; });
       pane.querySelectorAll('input[id^="dg-pl-on-"]').forEach((i) => { i.onchange = () => { window.DCPlugins.toggle(+i.id.slice(9)); setTimeout(() => build(pane), 300); }; });
+      $('#dg-pl-wr', pane).onclick = () => {
+        const txt = '# GxnstaCord: Wider + ReverbSolo (real DLLs run in the Windows VST host; the app uses a built-in approximation otherwise)\nVSTPlugin: Library Wider.dll\nVSTPlugin: Library ReverbSolo_1.dll\n';
+        toast(window.DCApoLoadText && window.DCApoLoadText(txt, 'Wider + ReverbSolo') ? 'Wider + ReverbSolo chain active' : 'Chain not loaded');
+      };
       $('#dg-pl-sets', pane).onclick = () => { const t = document.querySelector('.kc-tab[data-tab="presets"]'); if (t) { t.click(); toast('PRESETS → Sets → APO chain engine'); } else toast('Open the PRESETS tab'); };
     }
     const saveBtn = $('#dg-set-save', pane); if (saveBtn) {
@@ -415,8 +537,32 @@
       r.oninput = () => {
         const v = parseFloat(r.value); applyCfg({ [r.dataset.key]: v });
         const lab = pane.querySelector(`[data-val="${r.dataset.key}"]`); if (lab) lab.textContent = v + (r.dataset.unit || '');
+        const nb = pane.querySelector(`[data-numkey="${r.dataset.key}"]`); if (nb && document.activeElement !== nb) nb.value = v;
       };
     });
+    /* NO LIMIT: type any value in the number box — the slider range stretches to fit it */
+    pane.querySelectorAll('.dg-num').forEach((n) => {
+      n.onchange = () => {
+        const v = parseFloat(n.value); if (!isFinite(v)) return;
+        const r = pane.querySelector(`.dg-range[data-key="${n.dataset.numkey}"]`); if (!r) return;
+        if (v > +r.max) r.max = v; if (v < +r.min) r.min = v; r.step = 'any';
+        r.value = v; r.oninput();
+      };
+    });
+    /* WIDER + REVERB on BOTH engines */
+    const bothPush = () => {
+      const w = parseFloat(($('#dg-bw', pane) || {}).value), mx = parseFloat(($('#dg-brv', pane) || {}).value), dc = parseFloat(($('#dg-bdec', pane) || {}).value);
+      const ty = ($('#dg-bty', pane) || {}).value || 'hall';
+      if (![w, mx, dc].every(isFinite)) return;
+      if (engineLoaded()) applyCfg({ wider: w, revVerb: mx > 0, revMix: mx, revDecay: Math.round(dc * 20) });
+      if (window.DCMain) window.DCMain.set({ width: Math.max(0, (w - 1) / 2), reverbOn: mx > 0, reverbAmt: mx / 100, reverbDecay: dc, reverbType: ty });
+      const l = $('#dg-bwv', pane); if (l) l.textContent = 'Wider ×' + w + ' · Reverb ' + mx + '% · ' + dc + 's';
+    };
+    ['dg-bw', 'dg-brv', 'dg-bdec'].forEach((id) => { const r = $('#' + id, pane), n = $('#' + id + '-n', pane); if (!r) return;
+      r.oninput = () => { if (n && document.activeElement !== n) n.value = r.value; bothPush(); };
+      if (n) n.onchange = () => { const v = parseFloat(n.value); if (!isFinite(v)) return; if (v > +r.max) r.max = v; if (v < +r.min) r.min = v; r.step = 'any'; r.value = v; r.oninput(); };
+    });
+    const bty = $('#dg-bty', pane); if (bty) bty.onchange = bothPush;
     const flat = $('#dg-eq-flat', pane);
     if (flat) flat.onclick = () => {
       const p = {}; ['eq32', 'eq64', 'eq125', 'eq250', 'eq500', 'eq1k', 'eq2k', 'eq4k', 'eq8k', 'eq16k'].forEach((k) => { p[k] = 0; });
